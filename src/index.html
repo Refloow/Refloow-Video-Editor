@@ -173,6 +173,13 @@
     .text-preset-card:hover {
       background: #4b5563;
     }
+    #context-menu {
+      position: fixed !important;
+      z-index: 9999 !important;
+    }
+    #context-menu button.hidden {
+      display: none !important;
+    }
   </style>
 </head>
 
@@ -486,6 +493,18 @@
     <button id="mute-clip-btn">Mute/Unmute</button>
     <button id="remove-trans-ctx-btn" class="hidden">Remove Transition</button>
     <button id="delete-clip-btn">Delete Clip (Del)</button>
+    <button id="delete-track-btn" class="hidden">Delete Track</button>
+  </div>
+
+  <div id="deleteTrackModal" class="hidden fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center z-50 no-drag">
+    <div class="bg-gray-800 p-6 rounded-lg shadow-2xl max-w-[380px] w-full border border-gray-700">
+      <h2 class="text-base font-bold text-white mb-2">Delete Track?</h2>
+      <p id="deleteTrackModalMsg" class="text-gray-300 text-sm mb-5"></p>
+      <div class="flex justify-end space-x-2">
+        <button id="cancelDeleteTrackBtn" class="bg-gray-600 hover:bg-gray-500 text-white py-1.5 px-4 rounded text-xs font-bold transition-colors">Cancel</button>
+        <button id="confirmDeleteTrackBtn" class="bg-red-600 hover:bg-red-500 text-white py-1.5 px-4 rounded text-xs font-bold transition-colors">Delete Track</button>
+      </div>
+    </div>
   </div>
 
   <div id="statusModal" class="hidden fixed bottom-6 right-6 z-50 pointer-events-none">
@@ -618,6 +637,11 @@
       const muteClipBtn = document.getElementById("mute-clip-btn");
       const splitClipBtn = document.getElementById("split-clip-btn");
       const removeTransCtxBtn = document.getElementById("remove-trans-ctx-btn");
+      const deleteTrackBtn = document.getElementById("delete-track-btn");
+      const deleteTrackModal = document.getElementById("deleteTrackModal");
+      const deleteTrackModalMsg = document.getElementById("deleteTrackModalMsg");
+      const cancelDeleteTrackBtn = document.getElementById("cancelDeleteTrackBtn");
+      const confirmDeleteTrackBtn = document.getElementById("confirmDeleteTrackBtn");
 
       // Inspector DOM
       const inspectorBar = document.getElementById("inspector-bar");
@@ -677,6 +701,8 @@
       let videoTrackCount = 1;
       let audioTrackCount = 1;
       let contextClipTarget = null;
+      let contextTrackTarget = null;
+      let pendingDeleteTrackEl = null;
 
       let activeAudioElements = {};
       let playbackInterval = null;
@@ -3035,22 +3061,158 @@
       });
 
       // ==========================================
-      // CONTEXT MENU
+      // CONTEXT MENU & TRACK DELETION
       // ==========================================
+      function getTrackTypeMeta(trackEl) {
+        if (trackEl.classList.contains("overlay-track")) {
+          return {
+            selector: ".overlay-track",
+            idPrefix: "overlayTrack_",
+            edlList: editDecisionList.overlays,
+            setCount: (n) => { overlayTrackCount = n; },
+            labelFn: (n) => `Overlay Track ${n} (Text & Images)`
+          };
+        }
+        if (trackEl.classList.contains("video-track")) {
+          return {
+            selector: ".video-track",
+            idPrefix: "videoTrack_",
+            edlList: editDecisionList.video,
+            setCount: (n) => { videoTrackCount = n; },
+            labelFn: (n) => `Video Track ${n}`
+          };
+        }
+        return {
+          selector: ".audio-track",
+          idPrefix: "audioTrack_",
+          edlList: editDecisionList.audio,
+          setCount: (n) => { audioTrackCount = n; },
+          labelFn: (n) => `Audio Track ${n}`
+        };
+      }
+
+      function performDeleteTrack(trackEl) {
+        if (!trackEl) return;
+        const meta = getTrackTypeMeta(trackEl);
+        const sameTypeTracks = Array.from(tracksContainer.querySelectorAll(meta.selector));
+        if (sameTypeTracks.length <= 1) {
+          showStatus("At least 1 track of this type must remain.", 2500);
+          return;
+        }
+
+        const trackName = trackEl.querySelector(".track-label")?.textContent?.trim() || "Track";
+        const clipsInTrack = getAllClips().filter((c) => c.track === trackEl.id);
+        clipsInTrack.forEach((c) => deleteClipById(c.id));
+
+        trackEl.remove();
+
+        // Re-index remaining tracks so IDs, labels, and saved .rve projects stay clean
+        const remaining = Array.from(tracksContainer.querySelectorAll(meta.selector));
+        remaining.forEach((tr, idx) => {
+          const oldId = tr.id;
+          const newNum = idx + 1;
+          const newId = `${meta.idPrefix}${newNum}`;
+          if (oldId !== newId) {
+            tr.id = newId;
+            meta.edlList.forEach((clip) => {
+              if (clip.track === oldId) clip.track = newId;
+            });
+          }
+          const labelEl = tr.querySelector(".track-label");
+          if (labelEl) labelEl.textContent = meta.labelFn(newNum);
+        });
+        meta.setCount(remaining.length);
+
+        syncVideoPreviewAtTime(currentTimelineTime);
+        updateTimelineWidthAndRuler();
+        markProjectDirty();
+        showStatus(`Deleted ${trackName}`, 1800);
+      }
+
       timelineContainer.addEventListener("contextmenu", (e) => {
         const clipEl = e.target.closest(".timeline-clip");
         if (clipEl) {
           e.preventDefault();
           contextClipTarget = clipEl;
+          contextTrackTarget = null;
           const clipData = findClipInEDL(clipEl.dataset.clipId);
           selectClip(clipEl.dataset.clipId);
 
+          splitClipBtn.classList.remove("hidden");
+          deleteClipBtn.classList.remove("hidden");
           muteClipBtn.classList.toggle("hidden", Boolean(clipData?.isOverlay));
           removeTransCtxBtn.classList.toggle("hidden", !(clipData && clipData.transitionIn));
+          deleteTrackBtn.classList.add("hidden");
 
           contextMenu.style.display = "block";
-          contextMenu.style.left = `${e.clientX}px`;
-          contextMenu.style.top = `${e.clientY}px`;
+          contextMenu.style.left = `${Math.min(e.clientX, window.innerWidth - 180)}px`;
+          contextMenu.style.top = `${Math.min(e.clientY, window.innerHeight - 150)}px`;
+          return;
+        }
+
+        const trackEl = e.target.closest(".track");
+        if (trackEl) {
+          e.preventDefault();
+          contextClipTarget = null;
+          contextTrackTarget = trackEl;
+
+          splitClipBtn.classList.add("hidden");
+          muteClipBtn.classList.add("hidden");
+          removeTransCtxBtn.classList.add("hidden");
+          deleteClipBtn.classList.add("hidden");
+          deleteTrackBtn.classList.remove("hidden");
+
+          const meta = getTrackTypeMeta(trackEl);
+          const count = tracksContainer.querySelectorAll(meta.selector).length;
+          const isLastOfType = count <= 1;
+
+          deleteTrackBtn.disabled = isLastOfType;
+          deleteTrackBtn.style.opacity = isLastOfType ? "0.45" : "1";
+          deleteTrackBtn.style.cursor = isLastOfType ? "not-allowed" : "pointer";
+          deleteTrackBtn.textContent = isLastOfType ? "Delete Track (Min 1 Required)" : "Delete Track";
+
+          contextMenu.style.display = "block";
+          contextMenu.style.left = `${Math.min(e.clientX, window.innerWidth - 210)}px`;
+          contextMenu.style.top = `${Math.min(e.clientY, window.innerHeight - 60)}px`;
+        }
+      });
+
+      deleteTrackBtn.addEventListener("click", (e) => {
+        if (!contextTrackTarget || deleteTrackBtn.disabled) {
+          e.stopPropagation();
+          return;
+        }
+        const targetTrack = contextTrackTarget;
+        contextTrackTarget = null;
+        contextMenu.style.display = "none";
+
+        const clipsInTrack = getAllClips().filter((c) => c.track === targetTrack.id);
+        if (clipsInTrack.length === 0) {
+          performDeleteTrack(targetTrack);
+        } else {
+          pendingDeleteTrackEl = targetTrack;
+          const trackName = targetTrack.querySelector(".track-label")?.textContent?.trim() || "this track";
+          deleteTrackModalMsg.textContent = `Are you sure you want to delete "${trackName}"? This will permanently delete ${clipsInTrack.length} item${clipsInTrack.length === 1 ? "" : "s"} placed inside it.`;
+          deleteTrackModal.classList.remove("hidden");
+        }
+      });
+
+      cancelDeleteTrackBtn.addEventListener("click", () => {
+        pendingDeleteTrackEl = null;
+        deleteTrackModal.classList.add("hidden");
+      });
+
+      confirmDeleteTrackBtn.addEventListener("click", () => {
+        const trackToDelete = pendingDeleteTrackEl;
+        pendingDeleteTrackEl = null;
+        deleteTrackModal.classList.add("hidden");
+        performDeleteTrack(trackToDelete);
+      });
+
+      deleteTrackModal.addEventListener("click", (e) => {
+        if (e.target === deleteTrackModal) {
+          pendingDeleteTrackEl = null;
+          deleteTrackModal.classList.add("hidden");
         }
       });
 
