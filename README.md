@@ -13,8 +13,7 @@ Fully free! Privacy-first, fully offline desktop video editor built for creators
 Large update coming out soon
 
 General ui showcase
-<img width="1915" height="1026" alt="image" src="https://github.com/user-attachments/assets/ebe3d1b7-e562-46a6-a7e7-85976f79670a" />
-
+<img width="2556" height="1372" alt="image" src="https://github.com/user-attachments/assets/a8ffbe99-bb64-4f20-baa5-a971757baae4" />
 
 Editing showcase
 <img width="1806" height="1254" alt="showcase1" src="https://github.com/user-attachments/assets/31b3f75c-dc20-4def-9982-e3619e1e67eb" />
