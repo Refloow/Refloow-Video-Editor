@@ -12,7 +12,8 @@ if (!app) {
     process.exit(1);
 }
 
-let mainWindow;
+let mainWindow = null;
+let splashWindow = null;
 let ffmpegPath;
 let ffprobePath;
 let ffplayPath;
@@ -78,11 +79,43 @@ function getMediaProperties(filePath) {
 }
 
 function createWindow() {
+    const iconPath = path.join(__dirname, 'img', 'icon.ico');
+    const splashPath = path.join(__dirname, 'splash.html');
+    const hasSplash = fs.existsSync(splashPath);
+
+    if (hasSplash) {
+        splashWindow = new BrowserWindow({
+            width: 450,
+            height: 350,
+            frame: false,
+            transparent: true,
+            alwaysOnTop: true,
+            center: true,
+            show: false,
+            skipTaskbar: true,
+            icon: iconPath,
+            webPreferences: {
+                nodeIntegration: false,
+                contextIsolation: true,
+                sandbox: true
+            }
+        });
+
+        splashWindow.setAlwaysOnTop(true, 'screen-saver');
+        splashWindow.setVisibleOnAllWorkspaces(true);
+        splashWindow.loadFile(splashPath);
+        splashWindow.once('ready-to-show', () => {
+            if (splashWindow && !splashWindow.isDestroyed()) splashWindow.show();
+        });
+    }
+
     mainWindow = new BrowserWindow({
         width: 1280,
         height: 720,
+        show: false,
         frame: false,
-        icon: __dirname + '/img/icon.ico',
+        backgroundColor: '#1f2937',
+        icon: iconPath,
         webPreferences: {
             preload: path.join(__dirname, 'preload.js'),
             contextIsolation: true,
@@ -90,7 +123,30 @@ function createWindow() {
         },
         autoHideMenuBar: true,
     });
+
     mainWindow.loadFile('index.html');
+
+    mainWindow.webContents.once('did-finish-load', () => {
+        const revealDelay = hasSplash ? 900 : 50;
+        setTimeout(() => {
+            if (splashWindow && !splashWindow.isDestroyed()) {
+                splashWindow.close();
+                splashWindow = null;
+            }
+            if (mainWindow && !mainWindow.isDestroyed()) {
+                mainWindow.show();
+                mainWindow.focus();
+            }
+        }, revealDelay);
+    });
+
+    mainWindow.on('closed', () => {
+        mainWindow = null;
+        if (splashWindow && !splashWindow.isDestroyed()) {
+            splashWindow.close();
+            splashWindow = null;
+        }
+    });
 }
 
 app.whenReady().then(() => {
