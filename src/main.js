@@ -1,594 +1,564 @@
-const { app, BrowserWindow, Tray, Menu, nativeImage, dialog, ipcMain, net, shell } = require('electron');
-const { autoUpdater } = require('electron-updater');
+// main.js
+
+const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron');
 const path = require('path');
-const fs = require('fs');
 const os = require('os');
+const { spawn } = require('child_process');
+const fs = require('fs');
 
-const ProcessManager = require('./src/processManager');
-const PluginManager = require('./src/pluginManager');
+if (!app) {
+    console.error("This script must be run through the Electron runtime.");
+    console.error("Please run the app using 'npm start' from your project directory.");
+    process.exit(1);
+}
 
-autoUpdater.autoDownload = false;
+let mainWindow;
+let ffmpegPath;
+let ffprobePath;
+let ffplayPath;
+let supportedXfadesCache = null;
 
-const gotTheLock = app.requestSingleInstanceLock();
-
-if (!gotTheLock) {
-    app.quit();
-} else {
-    let mainWindow = null;
-    let splashWindow = null;
-    let tray = null;
-    let isQuitting = false;
-    let isCleaningUp = false;
-    let hasShownTrayNotice = false;
-    let processManager = null;
-    let pluginManager = null;
-
-    app.setAppUserModelId('com.refloow.processmanager');
-
-    // --- Settings Persistence ---
-    function getSettingsPath() {
-        return path.join(app.getPath('userData'), 'app-settings.json');
-    }
-
-    function loadSettings() {
-        try {
-            const raw = fs.readFileSync(getSettingsPath(), 'utf8');
-            return {
-                autoStartInitialized: false,
-                autoStart: true,
-                autoUpdate: true,
-                minimizeToTray: true,
-                staggerDelaySec: 3,
-                ...JSON.parse(raw)
-            };
-        } catch {
-            return {
-                autoStartInitialized: false,
-                autoStart: true,
-                autoUpdate: true,
-                minimizeToTray: true,
-                staggerDelaySec: 3
-            };
-        }
-    }
-
-    function saveSettings(settings) {
-        try {
-            fs.writeFileSync(getSettingsPath(), JSON.stringify(settings, null, 2));
-        } catch (err) {
-            console.error('Failed to save settings:', err.message);
-        }
-    }
-
-    // --- Cross-Platform Auto-Start (Windows, macOS, Linux XDG) ---
-    function applyAutoStart(enabled) {
-        if (!app.isPackaged) return;
-
-        if (process.platform === 'linux') {
-            const autostartDir = path.join(os.homedir(), '.config', 'autostart');
-            const desktopFile = path.join(autostartDir, 'refloow-process-manager.desktop');
-            try {
-                if (enabled) {
-                    fs.mkdirSync(autostartDir, { recursive: true });
-                    const execPath = process.env.APPIMAGE || app.getPath('exe');
-                    const content = [
-                        '[Desktop Entry]',
-                        'Type=Application',
-                        'Name=Refloow Process Manager',
-                        'Comment=Auto-start, keep alive, and monitor scripts and jobs',
-                        `Exec="${execPath}" --hidden`,
-                        'X-GNOME-Autostart-enabled=true',
-                        'Terminal=false'
-                    ].join('\n');
-                    fs.writeFileSync(desktopFile, content, 'utf8');
-                } else if (fs.existsSync(desktopFile)) {
-                    fs.unlinkSync(desktopFile);
-                }
-            } catch (err) {
-                console.error('Failed to update Linux autostart:', err.message);
-            }
-            return;
-        }
-
-        app.setLoginItemSettings({
-            openAtLogin: enabled,
-            path: app.getPath('exe'),
-            args: ['--hidden']
+function getSupportedXfades() {
+    if (supportedXfadesCache) return Promise.resolve(supportedXfadesCache);
+    return new Promise((resolve) => {
+        const proc = spawn(ffmpegPath, ['-hide_banner', '-h', 'filter=xfade']);
+        let out = '';
+        proc.stdout.on('data', (d) => { out += d.toString(); });
+        proc.stderr.on('data', (d) => { out += d.toString(); });
+        proc.on('close', () => {
+            supportedXfadesCache = out;
+            resolve(out);
         });
-    }
-
-    // --- GitHub Auto-Updater (Disabled on Microsoft Store) ---
-    function checkForAppUpdates(manualTrigger = false) {
-        if (process.windowsStore) {
-            console.log('Running as a Microsoft Store app. GitHub auto-updater disabled.');
-            return;
-        }
-        if (!app.isPackaged) {
-            if (manualTrigger) {
-                dialog.showMessageBox({
-                    type: 'info',
-                    title: 'Development Mode',
-                    message: 'Auto-updates only run in packaged builds.'
-                });
-            }
-            return;
-        }
-        if (!net.isOnline()) return;
-
-        autoUpdater.checkForUpdates().catch((err) => {
-            console.warn('Update check skipped/failed:', err.message || err);
+        proc.on('error', () => {
+            supportedXfadesCache = '';
+            resolve('');
         });
-    }
-
-    autoUpdater.on('error', (err) => {
-        console.warn('Updater error:', err.message || err);
-    });
-
-    autoUpdater.on('update-available', async (info) => {
-        const { response } = await dialog.showMessageBox({
-            type: 'info',
-            title: 'Update Available',
-            message: `Version ${info.version} of Refloow Process Manager is available. Download and install it?`,
-            buttons: ['Yes, Upgrade', 'No, Cancel']
-        });
-        if (response === 0) autoUpdater.downloadUpdate();
-    });
-
-    autoUpdater.on('update-downloaded', async () => {
-        const { response } = await dialog.showMessageBox({
-            type: 'info',
-            title: 'Update Ready',
-            message: 'The update has been downloaded. Restart Refloow Process Manager to apply changes?',
-            buttons: ['Restart Now', 'Later']
-        });
-        if (response === 0) {
-            isQuitting = true;
-            if (processManager) await processManager.stopAll();
-            autoUpdater.quitAndInstall(true, true);
-        }
-    });
-
-    autoUpdater.on('before-quit-for-update', () => {
-        isQuitting = true;
-    });
-
-    // --- Icons & Tray ---
-    function getIconPath() {
-        const baseDir = app.isPackaged ? process.resourcesPath : __dirname;
-        const candidates = [
-            path.join(baseDir, 'build', 'icon.ico'),
-            path.join(baseDir, 'build', 'refloow-process-manager-logo.png'),
-            path.join(baseDir, 'build', 'icon.png')
-        ];
-        if (process.platform !== 'win32') candidates.reverse();
-        for (const p of candidates) {
-            if (fs.existsSync(p)) return p;
-        }
-        return null;
-    }
-
-    function getTrayIcon() {
-        const iconPath = getIconPath();
-        if (iconPath) return nativeImage.createFromPath(iconPath);
-        const fallback = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAH0lEQVR42mP8z8BQz0BAwMDAwMDIQCRgJEYNo2EwNAEAz60BA+6M8pUAAAAASUVORK5CYII=';
-        return nativeImage.createFromDataURL(fallback);
-    }
-
-    function refreshTrayMenu(settings) {
-        if (!tray) return;
-        const summary = processManager ? processManager.getSummary() : { running: 0, total: 0 };
-        tray.setToolTip(`Refloow Process Manager — ${summary.running}/${summary.total} running`);
-
-        const template = [
-            { label: 'Open Refloow Process Manager', click: () => showMainWindow() },
-            { label: `Status: ${summary.running} active / ${summary.total} configured`, enabled: false },
-            { type: 'separator' },
-            { label: 'Start All Enabled', click: () => processManager?.startAllAuto(settings.staggerDelaySec) },
-            { label: 'Stop All Processes', click: () => processManager?.stopAll() },
-            { label: 'Open Plugins Folder', click: () => pluginManager?.openPluginsFolder() },
-            { type: 'separator' },
-            {
-                label: process.platform === 'linux' ? 'Start on Login' : 'Start with Windows',
-                type: 'checkbox',
-                checked: settings.autoStart,
-                click: (menuItem) => {
-                    settings.autoStart = menuItem.checked;
-                    settings.autoStartInitialized = true;
-                    saveSettings(settings);
-                    applyAutoStart(settings.autoStart);
-                    refreshTrayMenu(settings);
-                }
-            }
-        ];
-
-        if (!process.windowsStore) {
-            template.push(
-                {
-                    label: 'Auto-Check for Updates',
-                    type: 'checkbox',
-                    checked: settings.autoUpdate !== false,
-                    click: (menuItem) => {
-                        settings.autoUpdate = menuItem.checked;
-                        saveSettings(settings);
-                        refreshTrayMenu(settings);
-                    }
-                },
-                {
-                    label: 'Check for Updates Now',
-                    click: () => checkForAppUpdates(true)
-                }
-            );
-        }
-
-        template.push(
-            { type: 'separator' },
-            {
-                label: 'Quit & Stop All Scripts',
-                click: () => {
-                    isQuitting = true;
-                    app.quit();
-                }
-            }
-        );
-
-        tray.setContextMenu(Menu.buildFromTemplate(template));
-    }
-
-    function createTray(settings) {
-        tray = new Tray(getTrayIcon());
-        refreshTrayMenu(settings);
-        tray.on('click', () => showMainWindow());
-        tray.on('double-click', () => showMainWindow());
-    }
-
-    function showMainWindow() {
-        if (!mainWindow || mainWindow.isDestroyed()) {
-            createWindow(false);
-            return;
-        }
-        if (!mainWindow.isVisible()) mainWindow.show();
-        if (mainWindow.isMinimized()) mainWindow.restore();
-        mainWindow.focus();
-    }
-
-    function sendToRenderer(channel, payload) {
-        if (mainWindow && !mainWindow.isDestroyed()) {
-            mainWindow.webContents.send(channel, payload);
-        }
-    }
-
-    // --- Main Window ---
-    function createWindow(startHidden = false) {
-        const splashPath = path.join(__dirname, 'splash.html');
-        const hasSplash = fs.existsSync(splashPath);
-
-        if (!startHidden && hasSplash) {
-            splashWindow = new BrowserWindow({
-                width: 450,
-                height: 350,
-                frame: false,
-                transparent: true,
-                alwaysOnTop: true,
-                center: true,
-                show: false,
-                skipTaskbar: true,
-                icon: getIconPath() || undefined,
-                webPreferences: {
-                    nodeIntegration: false,
-                    contextIsolation: true,
-                    sandbox: true
-                }
-            });
-
-            splashWindow.setAlwaysOnTop(true, 'screen-saver');
-            splashWindow.setVisibleOnAllWorkspaces(true);
-            splashWindow.loadFile(splashPath);
-            splashWindow.once('ready-to-show', () => {
-                if (splashWindow && !splashWindow.isDestroyed()) splashWindow.show();
-            });
-        }
-
-        mainWindow = new BrowserWindow({
-            width: 1220,
-            height: 780,
-            minWidth: 900,
-            minHeight: 620,
-            show: false,
-            title: 'Refloow Process Manager',
-            backgroundColor: '#0d0d0f',
-            autoHideMenuBar: true,
-            titleBarStyle: 'hidden',
-            ...(process.platform !== 'darwin' ? {
-                titleBarOverlay: {
-                    color: '#16161a',
-                    symbolColor: '#94a3b8',
-                    height: 34
-                }
-            } : {}),
-            icon: getIconPath() || undefined,
-            webPreferences: {
-                preload: path.join(__dirname, 'preload.js'),
-                nodeIntegration: true,
-                contextIsolation: false
-            }
-        });
-
-        mainWindow.loadFile('index.html');
-
-        mainWindow.webContents.once('did-finish-load', () => {
-            if (startHidden) return;
-            const revealDelay = hasSplash ? 900 : 50;
-            setTimeout(() => {
-                if (splashWindow && !splashWindow.isDestroyed()) {
-                    splashWindow.close();
-                    splashWindow = null;
-                }
-                if (mainWindow && !mainWindow.isDestroyed()) {
-                    mainWindow.show();
-                    mainWindow.focus();
-                }
-            }, revealDelay);
-        });
-
-        mainWindow.on('close', (event) => {
-            const settings = loadSettings();
-            if (!isQuitting && settings.minimizeToTray !== false) {
-                event.preventDefault();
-                mainWindow.hide();
-
-                if (process.platform === 'win32' && tray && !hasShownTrayNotice) {
-                    hasShownTrayNotice = true;
-                    tray.displayBalloon({
-                        iconType: 'info',
-                        title: 'Refloow Process Manager is still running',
-                        content: 'Minimized to the system tray to keep your scripts alive. Right-click the tray icon to quit.'
-                    });
-                }
-            }
-        });
-    }
-
-    // --- IPC Handlers ---
-    function registerIpc(settingsRef) {
-        ipcMain.on('check-updates', (_event, enabled) => {
-            if (enabled === 'true' || enabled === true) checkForAppUpdates(false);
-        });
-        ipcMain.handle('get-app-version', () => app.getVersion());
-
-        // Process management
-        ipcMain.handle('rpm:get-processes', () => processManager.list());
-        ipcMain.handle('rpm:save-process', (_e, config) => {
-            const saved = processManager.save(config);
-            refreshTrayMenu(settingsRef.current);
-            return saved;
-        });
-        ipcMain.handle('rpm:clone-process', (_e, id) => {
-            const cloned = processManager.clone(id);
-            refreshTrayMenu(settingsRef.current);
-            return cloned;
-        });
-        ipcMain.handle('rpm:delete-process', async (_e, id) => {
-            await processManager.remove(id);
-            refreshTrayMenu(settingsRef.current);
-            return true;
-        });
-        ipcMain.handle('rpm:start-process', (_e, id) => processManager.start(id));
-        ipcMain.handle('rpm:stop-process', (_e, id) => processManager.stop(id));
-        ipcMain.handle('rpm:restart-process', (_e, id) => processManager.restart(id));
-        ipcMain.handle('rpm:start-all', () => processManager.startAll(settingsRef.current.staggerDelaySec));
-        ipcMain.handle('rpm:stop-all', () => processManager.stopAll());
-
-        // Export & Import JSON
-        ipcMain.handle('rpm:export-processes', async () => {
-            const payload = processManager.exportConfigs();
-            const stamp = new Date().toISOString().slice(0, 10);
-            const result = await dialog.showSaveDialog(mainWindow, {
-                title: 'Export Process Configurations',
-                defaultPath: `refloow-processes-${stamp}.json`,
-                filters: [{ name: 'JSON Backup', extensions: ['json'] }]
-            });
-            if (result.canceled || !result.filePath) return { canceled: true };
-            fs.writeFileSync(result.filePath, JSON.stringify(payload, null, 2), 'utf8');
-            return { canceled: false, filePath: result.filePath, count: payload.processes.length };
-        });
-
-        ipcMain.handle('rpm:import-processes', async () => {
-            const pick = await dialog.showOpenDialog(mainWindow, {
-                title: 'Import Process Configurations',
-                properties: ['openFile'],
-                filters: [{ name: 'JSON Backup', extensions: ['json'] }]
-            });
-            if (pick.canceled || !pick.filePaths || !pick.filePaths[0]) {
-                return { canceled: true };
-            }
-
-            let parsed;
-            try {
-                parsed = JSON.parse(fs.readFileSync(pick.filePaths[0], 'utf8'));
-            } catch (err) {
-                return { canceled: false, error: `Could not parse JSON file: ${err.message}` };
-            }
-
-            const existingCount = processManager.list().length;
-            let replace = false;
-
-            if (existingCount > 0) {
-                const choice = await dialog.showMessageBox(mainWindow, {
-                    type: 'question',
-                    title: 'Import Mode',
-                    message: 'How would you like to import these process configurations?',
-                    detail: 'Merge adds imported items alongside your current list. Replace stops and clears current processes first.',
-                    buttons: ['Merge (Keep Existing)', 'Replace All', 'Cancel'],
-                    defaultId: 0,
-                    cancelId: 2
-                });
-                if (choice.response === 2) return { canceled: true };
-                replace = choice.response === 1;
-            }
-
-            try {
-                const res = await processManager.importConfigs(parsed, { replace });
-                refreshTrayMenu(settingsRef.current);
-                return { canceled: false, count: res.count, processes: res.processes };
-            } catch (err) {
-                return { canceled: false, error: err.message };
-            }
-        });
-
-        // Logs
-        ipcMain.handle('rpm:get-logs', (_e, id) => processManager.getLogs(id));
-        ipcMain.handle('rpm:clear-logs', (_e, id) => processManager.clearLogs(id));
-        ipcMain.handle('rpm:open-log-file', (_e, id) => {
-            const logFile = processManager.getLogFilePath(id);
-            if (fs.existsSync(logFile)) shell.showItemInFolder(logFile);
-            else shell.openPath(path.dirname(logFile));
-        });
-
-        // Native file & folder pickers
-        ipcMain.handle('rpm:browse-file', async (_e, title = 'Select Script or Executable') => {
-            const result = await dialog.showOpenDialog(mainWindow, {
-                title,
-                properties: ['openFile']
-            });
-            return result.canceled ? null : result.filePaths[0];
-        });
-
-        ipcMain.handle('rpm:browse-folder', async (_e, title = 'Select Working Directory') => {
-            const result = await dialog.showOpenDialog(mainWindow, {
-                title,
-                properties: ['openDirectory']
-            });
-            return result.canceled ? null : result.filePaths[0];
-        });
-
-        // Settings
-        ipcMain.handle('rpm:get-settings', () => settingsRef.current);
-        ipcMain.handle('rpm:update-settings', (_e, patch) => {
-            const next = { ...settingsRef.current, ...patch };
-            if (typeof next.staggerDelaySec !== 'number' || !Number.isFinite(next.staggerDelaySec)) {
-                next.staggerDelaySec = 3;
-            }
-            next.staggerDelaySec = Math.max(0, Math.round(next.staggerDelaySec));
-            settingsRef.current = next;
-            saveSettings(settingsRef.current);
-            if (typeof patch.autoStart === 'boolean') {
-                applyAutoStart(patch.autoStart);
-            }
-            refreshTrayMenu(settingsRef.current);
-            return settingsRef.current;
-        });
-
-        // Pingdoe & External Links
-        ipcMain.handle('rpm:test-pingdoe', (_e, url) => processManager.sendPingdoePing(url));
-        ipcMain.handle('rpm:open-external', (_e, url) => {
-            if (typeof url === 'string' && /^https?:\/\//i.test(url)) {
-                return shell.openExternal(url);
-            }
-        });
-
-        // Plugins
-        ipcMain.handle('rpm:get-plugins', () => pluginManager.list());
-        ipcMain.handle('rpm:reload-plugins', () => pluginManager.scan());
-        ipcMain.handle('rpm:open-plugins-folder', () => pluginManager.openPluginsFolder());
-
-        // Safe per-process config access for plugins
-        ipcMain.handle('rpm:list-process-configs', (_e, id) => {
-            const snap = processManager.getSnapshot(id);
-            if (!snap) return [];
-            return pluginManager.listProcessConfigs(snap.cwd);
-        });
-
-        ipcMain.handle('rpm:read-process-file', (_e, id, relPath) => {
-            const snap = processManager.getSnapshot(id);
-            if (!snap) throw new Error('Process not found.');
-            return pluginManager.readProcessFile(snap.cwd, relPath);
-        });
-
-        ipcMain.handle('rpm:write-process-file', (_e, id, relPath, content) => {
-            const snap = processManager.getSnapshot(id);
-            if (!snap) throw new Error('Process not found.');
-            return pluginManager.writeProcessFile(snap.cwd, relPath, content);
-        });
-    }
-
-    // --- App Lifecycle ---
-    app.on('second-instance', () => showMainWindow());
-
-    app.on('before-quit', async (event) => {
-        isQuitting = true;
-        if (processManager && !isCleaningUp) {
-            event.preventDefault();
-            isCleaningUp = true;
-            try {
-                await processManager.stopAll();
-            } catch (err) {
-                console.error('Error stopping child processes on quit:', err);
-            }
-            app.quit();
-        }
-    });
-
-    app.whenReady().then(() => {
-        const settingsRef = { current: loadSettings() };
-
-        if (!settingsRef.current.autoStartInitialized) {
-            settingsRef.current.autoStart = true;
-            settingsRef.current.autoStartInitialized = true;
-            saveSettings(settingsRef.current);
-        }
-        applyAutoStart(settingsRef.current.autoStart);
-
-        const dataDir = app.getPath('userData');
-        processManager = new ProcessManager(dataDir);
-        pluginManager = new PluginManager(dataDir);
-
-        let trayDebounce = null;
-        processManager.on('state', (snapshot) => {
-            sendToRenderer('rpm:process-state', snapshot);
-            clearTimeout(trayDebounce);
-            trayDebounce = setTimeout(() => refreshTrayMenu(settingsRef.current), 250);
-        });
-
-        processManager.on('log', (entry) => {
-            sendToRenderer('rpm:process-log', entry);
-        });
-
-        processManager.on('metric', (payload) => {
-            sendToRenderer('rpm:process-metric', payload);
-        });
-
-        registerIpc(settingsRef);
-        createTray(settingsRef.current);
-
-        const startHidden = process.argv.includes('--hidden');
-        createWindow(startHidden);
-
-        // Stagger auto-started scripts on launch
-        processManager.startAllAuto(settingsRef.current.staggerDelaySec);
-
-        if (settingsRef.current.autoUpdate !== false) {
-            setTimeout(() => checkForAppUpdates(false), 5000);
-            setInterval(() => {
-                const latest = loadSettings();
-                if (latest.autoUpdate !== false) checkForAppUpdates(false);
-            }, 12 * 60 * 60 * 1000);
-        }
-
-        app.on('activate', () => showMainWindow());
-    });
-
-    app.on('window-all-closed', () => {
-        if (isQuitting && process.platform !== 'darwin') {
-            app.quit();
-        }
     });
 }
 
-// Copyright notice
+function getMediaProperties(filePath) {
+    return new Promise((resolve, reject) => {
+        const args = [
+            '-v', 'error',
+            '-show_entries', 'stream=codec_type,width,height,duration',
+            '-show_entries', 'format=duration',
+            '-of', 'json',
+            filePath
+        ];
 
-/* Refloow Process Manager
- * Copyright (C) 2026  Veljko Vuckovic (Refloow) <legal@refloow.com>
- * Code origin: https://github.com/Refloow/Refloow-Process-Manager
+        let jsonData = '';
+        const ffprobeProcess = spawn(ffprobePath, args);
+
+        ffprobeProcess.stdout.on('data', (data) => { jsonData += data.toString(); });
+        ffprobeProcess.stderr.on('data', (data) => { console.error(`ffprobe stderr: ${data}`); });
+
+        ffprobeProcess.on('close', (code) => {
+            if (code !== 0) return reject(new Error(`ffprobe exited with code ${code} for file ${filePath}`));
+            try {
+                const parsedData = JSON.parse(jsonData);
+                const streams = parsedData.streams || [];
+                const videoStream = streams.find((s) => s.codec_type === 'video');
+                const audioStream = streams.find((s) => s.codec_type === 'audio');
+                const duration = parseFloat(videoStream?.duration || parsedData.format?.duration || 0);
+                resolve({
+                    width: videoStream ? videoStream.width : 1920,
+                    height: videoStream ? videoStream.height : 1080,
+                    duration: Number.isFinite(duration) ? duration : 0,
+                    hasAudio: Boolean(audioStream)
+                });
+            } catch (e) {
+                reject(new Error(`Failed to parse ffprobe output for ${filePath}. Error: ${e.message}`));
+            }
+        });
+
+        ffprobeProcess.on('error', (err) => {
+            reject(new Error(`Failed to start ffprobe process for ${filePath}. Error: ${err.message}`));
+        });
+    });
+}
+
+function createWindow() {
+    mainWindow = new BrowserWindow({
+        width: 1280,
+        height: 720,
+        frame: false,
+        icon: __dirname + '/img/icon.ico',
+        webPreferences: {
+            preload: path.join(__dirname, 'preload.js'),
+            contextIsolation: true,
+            nodeIntegration: false,
+        },
+        autoHideMenuBar: true,
+    });
+    mainWindow.loadFile('index.html');
+}
+
+app.whenReady().then(() => {
+    const isDev = !app.isPackaged;
+    const ffmpegExecutable = process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg';
+    const ffprobeExecutable = process.platform === 'win32' ? 'ffprobe.exe' : 'ffprobe';
+    const ffplayExecutable = process.platform === 'win32' ? 'ffplay.exe' : 'ffplay';
+
+    if (isDev) {
+        ffmpegPath = path.join(__dirname, 'resources', ffmpegExecutable);
+        ffprobePath = path.join(__dirname, 'resources', ffprobeExecutable);
+        ffplayPath = path.join(__dirname, 'resources', ffplayExecutable);
+    } else {
+        const unpackedResourcesPath = path.join(process.resourcesPath, 'app.asar.unpacked', 'resources');
+
+        if (!fs.existsSync(unpackedResourcesPath)) {
+            console.error(`Error: Unpacked resources path not found: ${unpackedResourcesPath}`);
+            dialog.showErrorBox('Initialization Error', `Required media tools not found. Please ensure the app is correctly installed. Path: ${unpackedResourcesPath}`);
+            app.quit();
+            return;
+        }
+
+        ffmpegPath = path.join(unpackedResourcesPath, ffmpegExecutable);
+        ffprobePath = path.join(unpackedResourcesPath, ffprobeExecutable);
+        ffplayPath = path.join(unpackedResourcesPath, ffplayExecutable);
+
+        if (!fs.existsSync(ffmpegPath)) console.error(`FFmpeg not found at: ${ffmpegPath}`);
+        if (!fs.existsSync(ffprobePath)) console.error(`FFprobe not found at: ${ffprobePath}`);
+        if (!fs.existsSync(ffplayPath)) console.error(`FFplay not found at: ${ffplayPath}`);
+    }
+
+    createWindow();
+    app.on('activate', () => {
+        if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    });
+});
+
+app.on('window-all-closed', () => {
+    if (process.platform !== 'darwin') app.quit();
+});
+
+// Import Videos, Audio, and Images
+ipcMain.handle('dialog:openFile', async () => {
+    const { canceled, filePaths } = await dialog.showOpenDialog({
+        properties: ['openFile', 'multiSelections'],
+        filters: [
+            { name: 'All Supported Media', extensions: ['mkv', 'avi', 'mp4', 'mov', 'webm', 'mp3', 'wav', 'aac', 'm4a', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'] },
+            { name: 'Video Files', extensions: ['mkv', 'avi', 'mp4', 'mov', 'webm'] },
+            { name: 'Audio Files', extensions: ['mp3', 'wav', 'aac', 'm4a'] },
+            { name: 'Image Files', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'] }
+        ]
+    });
+    return canceled ? [] : filePaths;
+});
+
+// ==========================================
+// PROJECT SAVE / OPEN HANDLERS (.rve)
+// ==========================================
+ipcMain.handle('project:save', async (_event, { projectData, existingPath }) => {
+    try {
+        let targetPath = existingPath;
+        if (!targetPath) {
+            const { canceled, filePath } = await dialog.showSaveDialog({
+                title: 'Save Refloow Project',
+                defaultPath: `project-${Date.now()}.rve`,
+                filters: [{ name: 'Refloow Video Project', extensions: ['rve'] }]
+            });
+            if (canceled || !filePath) return { success: false, canceled: true };
+            targetPath = filePath;
+        }
+        fs.writeFileSync(targetPath, JSON.stringify(projectData, null, 2), 'utf-8');
+        return { success: true, filePath: targetPath };
+    } catch (err) {
+        return { success: false, message: err.message };
+    }
+});
+
+ipcMain.handle('project:saveAs', async (_event, { projectData }) => {
+    try {
+        const { canceled, filePath } = await dialog.showSaveDialog({
+            title: 'Save Refloow Project As',
+            defaultPath: `project-${Date.now()}.rve`,
+            filters: [{ name: 'Refloow Video Project', extensions: ['rve'] }]
+        });
+        if (canceled || !filePath) return { success: false, canceled: true };
+        fs.writeFileSync(filePath, JSON.stringify(projectData, null, 2), 'utf-8');
+        return { success: true, filePath };
+    } catch (err) {
+        return { success: false, message: err.message };
+    }
+});
+
+ipcMain.handle('project:open', async () => {
+    try {
+        const { canceled, filePaths } = await dialog.showOpenDialog({
+            title: 'Open Refloow Project',
+            properties: ['openFile'],
+            filters: [{ name: 'Refloow Video Project', extensions: ['rve'] }]
+        });
+        if (canceled || !filePaths || filePaths.length === 0) return { success: false, canceled: true };
+
+        const filePath = filePaths[0];
+        const raw = fs.readFileSync(filePath, 'utf-8');
+        const projectData = JSON.parse(raw);
+
+        // Verify referenced files exist on disk
+        const missingFiles = [];
+        const checked = new Set();
+        const checkPath = (p) => {
+            if (!p || checked.has(p)) return;
+            checked.add(p);
+            if (!fs.existsSync(p)) missingFiles.push(p);
+        };
+
+        (projectData.mediaFiles || []).forEach((m) => checkPath(m.path));
+        (projectData.editDecisionList?.video || []).forEach((c) => checkPath(c.filePath));
+        (projectData.editDecisionList?.audio || []).forEach((c) => checkPath(c.filePath));
+        (projectData.editDecisionList?.overlays || []).forEach((o) => {
+            if (o.overlayType === 'image') checkPath(o.filePath);
+        });
+
+        return { success: true, filePath, projectData, missingFiles };
+    } catch (err) {
+        return { success: false, message: `Failed to open project: ${err.message}` };
+    }
+});
+
+// ==========================================
+// WAVEFORM EXTRACTION
+// ==========================================
+ipcMain.handle('extract-waveform', async (_event, filePath) => {
+    return new Promise((resolve) => {
+        const TOTAL_BUCKETS = 1200;
+        const args = [
+            '-i', filePath,
+            '-vn',
+            '-ac', '1',
+            '-ar', '4000',
+            '-f', 's16le',
+            '-acodec', 'pcm_s16le',
+            'pipe:1'
+        ];
+
+        const ff = spawn(ffmpegPath, args);
+        const chunkMaxima = [];
+        let sampleCarry = null;
+
+        ff.stdout.on('data', (buf) => {
+            let offset = 0;
+            if (sampleCarry !== null && buf.length > 0) {
+                const sample = Buffer.from([sampleCarry, buf[0]]).readInt16LE(0);
+                chunkMaxima.push(Math.abs(sample) / 32768);
+                sampleCarry = null;
+                offset = 1;
+            }
+            const step = 64;
+            for (let i = offset; i <= buf.length - 2; i += step) {
+                const sample = buf.readInt16LE(i);
+                chunkMaxima.push(Math.abs(sample) / 32768);
+            }
+            if ((buf.length - offset) % 2 === 1) {
+                sampleCarry = buf[buf.length - 1];
+            }
+        });
+
+        ff.on('close', () => {
+            if (chunkMaxima.length === 0) return resolve(null);
+            const peaks = new Array(TOTAL_BUCKETS).fill(0);
+            const ratio = chunkMaxima.length / TOTAL_BUCKETS;
+            let globalMax = 0.01;
+
+            for (let i = 0; i < TOTAL_BUCKETS; i++) {
+                const start = Math.floor(i * ratio);
+                const end = Math.max(start + 1, Math.floor((i + 1) * ratio));
+                let max = 0;
+                for (let j = start; j < end && j < chunkMaxima.length; j++) {
+                    if (chunkMaxima[j] > max) max = chunkMaxima[j];
+                }
+                peaks[i] = max;
+                if (max > globalMax) globalMax = max;
+            }
+
+            for (let i = 0; i < TOTAL_BUCKETS; i++) {
+                peaks[i] = Math.min(1, peaks[i] / globalMax);
+            }
+            resolve(peaks);
+        });
+
+        ff.on('error', () => resolve(null));
+    });
+});
+
+// ==========================================
+// RENDER VIDEO (WITH TRANSITIONS, TEXT & IMAGE OVERLAYS)
+// ==========================================
+ipcMain.handle('render-video', async (_event, edl) => {
+    const { canceled, filePath } = await dialog.showSaveDialog({
+        title: 'Save Video',
+        defaultPath: `rendered-video-${Date.now()}.mp4`,
+        filters: [{ name: 'MP4 Video', extensions: ['mp4'] }]
+    });
+
+    if (canceled || !filePath) return { success: false, message: 'Render cancelled.' };
+
+    const videoClips = edl.video || [];
+    const audioClips = edl.audio || [];
+    const overlayClips = edl.overlays || [];
+
+    if (videoClips.length === 0) {
+        return { success: false, message: 'No video clips to render.' };
+    }
+
+    const tempFilesToCleanup = [];
+    const cleanupTempFiles = () => {
+        for (const tf of tempFilesToCleanup) {
+            try { if (fs.existsSync(tf)) fs.unlinkSync(tf); } catch (_) { /* ignore */ }
+        }
+    };
+
+    try {
+        // Probe all unique video files for resolution & audio presence
+        const uniqueVideoPaths = [...new Set(videoClips.map((c) => c.filePath))];
+        const videoPropsMap = new Map();
+        for (const vp of uniqueVideoPaths) {
+            const props = await getMediaProperties(vp);
+            videoPropsMap.set(vp, props);
+        }
+
+        const firstClipProps = videoPropsMap.get(videoClips[0].filePath);
+        // Ensure even dimensions for libx264 yuv420p
+        const targetWidth = Math.max(2, firstClipProps.width - (firstClipProps.width % 2));
+        const targetHeight = Math.max(2, firstClipProps.height - (firstClipProps.height % 2));
+
+        // Write rasterized text overlay PNGs to temp files
+        const resolvedOverlays = [];
+        for (let i = 0; i < overlayClips.length; i++) {
+            const ov = overlayClips[i];
+            if (ov.overlayType === 'text' && ov.renderedPngDataUrl) {
+                const base64Data = ov.renderedPngDataUrl.replace(/^data:image\/png;base64,/, '');
+                const tempPng = path.join(os.tmpdir(), `refloow_txt_${Date.now()}_${i}.png`);
+                fs.writeFileSync(tempPng, Buffer.from(base64Data, 'base64'));
+                tempFilesToCleanup.push(tempPng);
+                resolvedOverlays.push({ ...ov, resolvedFilePath: tempPng });
+            } else if (ov.overlayType === 'image' && ov.filePath && fs.existsSync(ov.filePath)) {
+                resolvedOverlays.push({ ...ov, resolvedFilePath: ov.filePath });
+            }
+        }
+
+        // Build independent -i inputs per clip/overlay (prevents shared-stream memory bloat & 0xC0000005 crashes on splits)
+        const inputs = [];
+        let nextInputIndex = 0;
+
+        const videoInputIndices = videoClips.map((clip) => {
+            const idx = nextInputIndex++;
+            inputs.push(
+                '-ss', clip.startOffset.toFixed(4),
+                '-t', (clip.duration + 0.25).toFixed(4),
+                '-i', clip.filePath
+            );
+            return idx;
+        });
+
+        const overlayInputIndices = resolvedOverlays.map((ov) => {
+            const idx = nextInputIndex++;
+            inputs.push('-i', ov.resolvedFilePath);
+            return idx;
+        });
+
+        const audioInputIndices = audioClips.map((clip) => {
+            const idx = nextInputIndex++;
+            inputs.push(
+                '-ss', clip.startOffset.toFixed(4),
+                '-t', (clip.duration + 0.25).toFixed(4),
+                '-i', clip.filePath
+            );
+            return idx;
+        });
+
+        const xfadeHelp = await getSupportedXfades();
+        const resolveXfadeName = (type) => {
+            const allowed = [
+                'fade', 'fadeblack', 'dissolve', 'slideleft', 'slideright',
+                'slideup', 'slidedown', 'wipeleft', 'wiperight', 'circleopen',
+                'radial', 'zoomin'
+            ];
+            let chosen = allowed.includes(type) ? type : 'fade';
+            if (chosen === 'zoomin' && !xfadeHelp.includes('zoomin')) {
+                chosen = 'circleopen';
+            }
+            return chosen;
+        };
+
+        let filterComplex = '';
+
+        // Prepare each video & embedded audio stream with locked fps, timebase, and sample format
+        videoClips.forEach((clip, index) => {
+            const inputIndex = videoInputIndices[index];
+            const props = videoPropsMap.get(clip.filePath);
+            const volFilter = clip.isMuted ? ',volume=0' : '';
+
+            let extraIntroFilter = '';
+            if (index === 0 && clip.transitionIn && clip.transitionIn.duration > 0.05) {
+                const introDur = Math.min(clip.transitionIn.duration, Math.max(0.05, clip.duration - 0.1));
+                extraIntroFilter = `,fade=t=in:st=0:d=${introDur.toFixed(3)}`;
+            }
+
+            filterComplex += `[${inputIndex}:v:0]fps=30,scale=${targetWidth}:${targetHeight}:force_original_aspect_ratio=decrease,pad=${targetWidth}:${targetHeight}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p,trim=0:${clip.duration.toFixed(4)},setpts=PTS-STARTPTS,settb=1/30000${extraIntroFilter}[v${index}];`;
+
+            if (props && props.hasAudio) {
+                filterComplex += `[${inputIndex}:a:0]aresample=44100,aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,apad,atrim=0:${clip.duration.toFixed(4)},asetpts=PTS-STARTPTS${volFilter}[a${index}];`;
+            } else {
+                filterComplex += `anullsrc=r=44100:cl=stereo,aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,atrim=0:${clip.duration.toFixed(4)},asetpts=PTS-STARTPTS[a${index}];`;
+            }
+        });
+
+        // Chain video clips using xfade (if transitionIn is applied) or concat
+        let curV = 'v0';
+        let curA = 'a0';
+        let accumDuration = videoClips[0].duration;
+        const transitionShifts = [];
+
+        for (let i = 1; i < videoClips.length; i++) {
+            const clip = videoClips[i];
+            const trans = clip.transitionIn;
+            const maxSafeTrans = Math.min(accumDuration - 0.1, clip.duration - 0.1);
+            const tDur = (trans && trans.duration > 0) ? Math.min(trans.duration, maxSafeTrans) : 0;
+
+            if (tDur >= 0.05) {
+                const xfType = resolveXfadeName(trans.type);
+                const offset = Math.max(0, accumDuration - tDur);
+                filterComplex += `[${curV}][v${i}]xfade=transition=${xfType}:duration=${tDur.toFixed(4)}:offset=${offset.toFixed(4)},settb=1/30000[vx${i}];`;
+                filterComplex += `[${curA}][a${i}]acrossfade=d=${tDur.toFixed(4)}:c1=tri:c2=tri[ax${i}];`;
+                curV = `vx${i}`;
+                curA = `ax${i}`;
+                transitionShifts.push({ timelineTime: clip.timelineStart, shiftDur: tDur });
+                accumDuration = accumDuration + clip.duration - tDur;
+            } else {
+                filterComplex += `[${curV}][v${i}]concat=n=2:v=1:a=0,settb=1/30000,format=yuv420p[vc${i}];`;
+                filterComplex += `[${curA}][a${i}]concat=n=2:v=0:a=1[ac${i}];`;
+                curV = `vc${i}`;
+                curA = `ac${i}`;
+                accumDuration += clip.duration;
+            }
+        }
+
+        const totalDuration = Math.max(0.1, accumDuration);
+
+        const mapTimelineToOutputTime = (t) => {
+            let shift = 0;
+            for (const ts of transitionShifts) {
+                if (t >= ts.timelineTime) shift += ts.shiftDur;
+            }
+            return Math.max(0, t - shift);
+        };
+
+        // Composite Text & Image Overlays with even dimensions and matching timebase
+        resolvedOverlays.forEach((ov, idx) => {
+            const inputIndex = overlayInputIndices[idx];
+            const wPx = Math.max(2, Math.round((ov.width || 0.2) * targetWidth) & ~1);
+            const hPx = Math.max(2, Math.round((ov.height || 0.15) * targetHeight) & ~1);
+            const xPx = Math.round((ov.x || 0) * targetWidth);
+            const yPx = Math.round((ov.y || 0) * targetHeight);
+            const alpha = Math.max(0, Math.min(1, ov.opacity !== undefined ? ov.opacity : 1));
+            const startSec = mapTimelineToOutputTime(ov.timelineStart);
+            const endSec = Math.max(startSec + 0.02, mapTimelineToOutputTime(ov.timelineStart + ov.duration));
+
+            filterComplex += `[${inputIndex}:v]scale=${wPx}:${hPx},format=rgba,colorchannelmixer=aa=${alpha.toFixed(3)},settb=1/30000[ov_s${idx}];`;
+            filterComplex += `[${curV}][ov_s${idx}]overlay=x=${xPx}:y=${yPx}:eof_action=repeat:shortest=0:enable='between(t,${startSec.toFixed(3)},${endSec.toFixed(3)})'[v_ov${idx}];`;
+            curV = `v_ov${idx}`;
+        });
+
+        filterComplex += `[${curV}]format=yuv420p[outv];`;
+
+        // Mix separate Audio Clips
+        if (audioClips.length > 0) {
+            let amixInputs = `[${curA}]`;
+            audioClips.forEach((clip, index) => {
+                const inputIndex = audioInputIndices[index];
+                const mappedStart = mapTimelineToOutputTime(clip.timelineStart);
+                const delayMs = Math.round(mappedStart * 1000);
+                const volFilter = clip.isMuted ? ',volume=0' : '';
+
+                filterComplex += `[${inputIndex}:a:0]aresample=44100,aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,atrim=0:${clip.duration.toFixed(4)},asetpts=PTS-STARTPTS${volFilter},adelay=${delayMs}|${delayMs}[aud${index}];`;
+                amixInputs += `[aud${index}]`;
+            });
+
+            filterComplex += `${amixInputs}amix=inputs=${1 + audioClips.length}:duration=first:dropout_transition=2:normalize=0[outa]`;
+        } else {
+            filterComplex += `[${curA}]anull[outa]`;
+        }
+
+        const args = [
+            '-progress', 'pipe:1',
+            ...inputs,
+            '-filter_threads', '1',
+            '-filter_complex', filterComplex,
+            '-map', '[outv]',
+            '-map', '[outa]',
+            '-c:v', 'libx264',
+            '-preset', 'fast',
+            '-crf', '22',
+            '-c:a', 'aac',
+            '-b:a', '192k',
+            '-max_muxing_queue_size', '1024',
+            '-y',
+            filePath
+        ];
+
+        return await new Promise((resolve) => {
+            const ffmpegProcess = spawn(ffmpegPath, args);
+            const sendProgress = (progress) => mainWindow.webContents.send('render-progress', { progress });
+
+            ffmpegProcess.stdout.on('data', (data) => {
+                const output = data.toString();
+                const timeMatch = output.match(/out_time_ms=(\d+)/);
+                if (timeMatch) {
+                    const currentTimeMs = parseInt(timeMatch[1], 10) / 1000000;
+                    const progress = Math.min(100, (currentTimeMs / totalDuration) * 100);
+                    sendProgress(progress.toFixed(2));
+                }
+            });
+
+            let stderr = '';
+            ffmpegProcess.stderr.on('data', (data) => { stderr += data.toString(); });
+
+            ffmpegProcess.on('close', (code) => {
+                cleanupTempFiles();
+                if (code === 0) {
+                    sendProgress(100);
+                    resolve({ success: true, filePath });
+                } else {
+                    const meaningfulErrors = stderr
+                        .split(/\r?\n/)
+                        .filter((line) => line.trim() && !line.startsWith('frame='))
+                        .slice(-12)
+                        .join(' | ');
+                    console.error('FFmpeg Error:', stderr);
+                    resolve({
+                        success: false,
+                        message: `FFmpeg failed with code ${code}. Details: ${(meaningfulErrors || stderr).slice(-500)}`
+                    });
+                }
+            });
+
+            ffmpegProcess.on('error', (err) => {
+                cleanupTempFiles();
+                resolve({ success: false, message: `Failed to start FFmpeg. Error: ${err.message}` });
+            });
+        });
+    } catch (error) {
+        cleanupTempFiles();
+        console.error('Render setup error:', error);
+        return { success: false, message: `Render error: ${error.message}` };
+    }
+});
+
+// Window Control IPC Listeners
+ipcMain.on('window-minimize', (event) => BrowserWindow.fromWebContents(event.sender)?.minimize());
+ipcMain.on('window-maximize', (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    if (!win) return;
+    win.isMaximized() ? win.unmaximize() : win.maximize();
+});
+ipcMain.on('window-close', (event) => BrowserWindow.fromWebContents(event.sender)?.close());
+ipcMain.on('open-external-link', (event, url) => shell.openExternal(url));
+
+/* Refloow Video Editor
+ * Copyright (C) 2025-2026  Veljko Vuckovic (Refloow) <legal@refloow.com>
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Affero General Public License as published by
