@@ -3129,6 +3129,39 @@
         showStatus(`Deleted ${trackName}`, 1800);
       }
 
+      function setMenuBtnVisible(btn, visible) {
+        btn.classList.toggle("hidden", !visible);
+        btn.style.display = visible ? "block" : "none";
+      }
+
+      function positionContextMenu(clientX, clientY) {
+        contextMenu.style.visibility = "hidden";
+        contextMenu.style.display = "block";
+        contextMenu.style.left = "0px";
+        contextMenu.style.top = "0px";
+
+        const rect = contextMenu.getBoundingClientRect();
+        const pad = 8;
+
+        // Flip upward if menu would go past the bottom of the window
+        let top = clientY;
+        if (clientY + rect.height > window.innerHeight - pad) {
+          top = clientY - rect.height;
+        }
+        top = Math.max(pad, Math.min(top, window.innerHeight - rect.height - pad));
+
+        // Flip leftward if menu would go past the right edge of the window
+        let left = clientX;
+        if (clientX + rect.width > window.innerWidth - pad) {
+          left = clientX - rect.width;
+        }
+        left = Math.max(pad, Math.min(left, window.innerWidth - rect.width - pad));
+
+        contextMenu.style.left = `${Math.round(left)}px`;
+        contextMenu.style.top = `${Math.round(top)}px`;
+        contextMenu.style.visibility = "visible";
+      }
+
       timelineContainer.addEventListener("contextmenu", (e) => {
         const clipEl = e.target.closest(".timeline-clip");
         if (clipEl) {
@@ -3138,15 +3171,13 @@
           const clipData = findClipInEDL(clipEl.dataset.clipId);
           selectClip(clipEl.dataset.clipId);
 
-          splitClipBtn.classList.remove("hidden");
-          deleteClipBtn.classList.remove("hidden");
-          muteClipBtn.classList.toggle("hidden", Boolean(clipData?.isOverlay));
-          removeTransCtxBtn.classList.toggle("hidden", !(clipData && clipData.transitionIn));
-          deleteTrackBtn.classList.add("hidden");
+          setMenuBtnVisible(splitClipBtn, true);
+          setMenuBtnVisible(muteClipBtn, !clipData?.isOverlay);
+          setMenuBtnVisible(removeTransCtxBtn, Boolean(clipData && clipData.transitionIn));
+          setMenuBtnVisible(deleteClipBtn, true);
+          setMenuBtnVisible(deleteTrackBtn, false);
 
-          contextMenu.style.display = "block";
-          contextMenu.style.left = `${Math.min(e.clientX, window.innerWidth - 180)}px`;
-          contextMenu.style.top = `${Math.min(e.clientY, window.innerHeight - 150)}px`;
+          positionContextMenu(e.clientX, e.clientY);
           return;
         }
 
@@ -3156,11 +3187,11 @@
           contextClipTarget = null;
           contextTrackTarget = trackEl;
 
-          splitClipBtn.classList.add("hidden");
-          muteClipBtn.classList.add("hidden");
-          removeTransCtxBtn.classList.add("hidden");
-          deleteClipBtn.classList.add("hidden");
-          deleteTrackBtn.classList.remove("hidden");
+          setMenuBtnVisible(splitClipBtn, false);
+          setMenuBtnVisible(muteClipBtn, false);
+          setMenuBtnVisible(removeTransCtxBtn, false);
+          setMenuBtnVisible(deleteClipBtn, false);
+          setMenuBtnVisible(deleteTrackBtn, true);
 
           const meta = getTrackTypeMeta(trackEl);
           const count = tracksContainer.querySelectorAll(meta.selector).length;
@@ -3171,9 +3202,7 @@
           deleteTrackBtn.style.cursor = isLastOfType ? "not-allowed" : "pointer";
           deleteTrackBtn.textContent = isLastOfType ? "Delete Track (Min 1 Required)" : "Delete Track";
 
-          contextMenu.style.display = "block";
-          contextMenu.style.left = `${Math.min(e.clientX, window.innerWidth - 210)}px`;
-          contextMenu.style.top = `${Math.min(e.clientY, window.innerHeight - 60)}px`;
+          positionContextMenu(e.clientX, e.clientY);
         }
       });
 
