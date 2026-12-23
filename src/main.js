@@ -76,6 +76,37 @@ function clearAutosaveFile() {
     }
 }
 
+function getUserLibraryPath() {
+    return path.join(app.getPath('userData'), 'user-library.json');
+}
+
+function loadUserLibrary() {
+    try {
+        const p = getUserLibraryPath();
+        if (!fs.existsSync(p)) return [];
+        const parsed = JSON.parse(fs.readFileSync(p, 'utf-8'));
+        if (!Array.isArray(parsed)) return [];
+        return parsed.map((item) => ({
+            ...item,
+            exists: Boolean(item.path && fs.existsSync(item.path))
+        }));
+    } catch (err) {
+        console.warn('Failed to load user library:', err.message);
+        return [];
+    }
+}
+
+function saveUserLibrary(items) {
+    try {
+        const sanitized = (Array.isArray(items) ? items : []).map(({ exists, ...rest }) => rest);
+        fs.writeFileSync(getUserLibraryPath(), JSON.stringify(sanitized, null, 2), 'utf-8');
+        return { success: true };
+    } catch (err) {
+        console.error('Failed to save user library:', err.message);
+        return { success: false, message: err.message };
+    }
+}
+
 function getSupportedXfades() {
     if (supportedXfadesCache) return Promise.resolve(supportedXfadesCache);
     return new Promise((resolve) => {
@@ -1040,6 +1071,10 @@ ipcMain.handle('autosave:clear', () => {
     clearAutosaveFile();
     return { success: true };
 });
+
+ipcMain.handle('library:get', () => loadUserLibrary());
+
+ipcMain.handle('library:save', (_event, items) => saveUserLibrary(items));
 
 ipcMain.on('project:set-dirty', (_event, dirty) => {
     isProjectDirtyState = Boolean(dirty);
