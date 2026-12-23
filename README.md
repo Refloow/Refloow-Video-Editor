@@ -18,7 +18,7 @@ Refloow Video Editor Official GitHub Repository
 
 The goal of this project is to make local video editing accessible to everyone, whether you are trimming quick clips or putting together full multi-track edits. All media processing and rendering run locally on your machine through FFmpeg. Everything stays completely private, with no accounts, subscriptions, watermarks, or data collection.
 
-<img width="1915" height="1032" alt="image" src="https://github.com/user-attachments/assets/535fd535-48c8-4d1c-acfd-8cdbaa2d1197" />
+<img width="1917" height="1030" alt="image" src="https://github.com/user-attachments/assets/3e26bc30-50c6-4782-9efa-6b59b920a329" />
 
 Refloow Video Editor is a free, open-source desktop application designed to feel familiar and easy to pick up for beginners and experienced editors alike.
 
