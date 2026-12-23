@@ -25,7 +25,12 @@ TEXT:
 <img width="1917" height="992" alt="screenshot 2" src="https://github.com/user-attachments/assets/7f40b7e5-8c8d-4cfa-a210-0563b3c8264e" />
 
 Animations
-<img width="1915" height="1032" alt="image" src="https://github.com/user-attachments/assets/535fd535-48c8-4d1c-acfd-8cdbaa2d1197" />
+<img width="1917" height="987" alt="screenshot 3" src="https://github.com/user-attachments/assets/99fed267-5ec5-4887-8ef5-44b8590a657c" />
+
+Layout
+<img width="1918" height="1013" alt="screenshot 4" src="https://github.com/user-attachments/assets/93b3288d-5cc0-45e4-8530-694cead9c194" />
+
+
 
 Refloow Video Editor is a free, open-source desktop application designed to feel familiar and easy to pick up for beginners and experienced editors alike.
 
