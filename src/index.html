@@ -226,6 +226,8 @@
         </div>
       </div>
       <button id="openSettingsBtn" class="no-drag text-xs px-2 py-1 rounded hover:bg-gray-800 text-gray-300 transition-colors">Settings</button>
+      <button id="supportBtn" class="no-drag text-xs px-2 py-1 rounded hover:bg-gray-800 text-gray-300 transition-colors">Support</button>
+      <button id="donationBtn" class="no-drag text-xs px-2 py-1 rounded hover:bg-gray-800 text-gray-300 transition-colors">Donations</button>
     </div>
 
     <div class="flex items-center h-full">
@@ -440,6 +442,67 @@
         <button id="restoreRecoveryBtn" class="bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold py-1.5 px-4 rounded-lg transition-colors">Restore Session</button>
       </div>
     </div>
+  </div>
+
+  <!-- Donations Modal -->
+  <div id="donationModal" class="hidden fixed inset-0 bg-black/70 backdrop-blur-[2px] flex items-center justify-center z-50 no-drag p-4">
+    <div class="bg-gray-900 border border-gray-700 rounded-xl shadow-2xl w-full max-w-[620px] overflow-hidden flex flex-col max-h-[88vh]">
+      <!-- Header -->
+      <div class="bg-gray-800 px-5 py-3.5 border-b border-gray-700 flex items-center justify-between shrink-0">
+        <div>
+          <h2 class="text-base font-bold text-white">Support Development</h2>
+          <p class="text-[11px] text-gray-400 mt-0.5">Refloow Video Editor is completely free and open-source. Click any address below to copy it and support future updates!</p>
+        </div>
+        <button id="closeDonationBtn" class="text-gray-400 hover:text-white text-sm px-2 py-1 rounded hover:bg-gray-700 transition-colors ml-3 shrink-0">&#10005;</button>
+      </div>
+
+      <!-- Crypto Addresses -->
+      <div class="p-5 overflow-y-auto flex-1 space-y-3 text-xs">
+        <div class="space-y-1">
+          <label class="block font-semibold text-gray-300">Bitcoin (BTC)</label>
+          <input type="text" class="crypto-input w-full bg-gray-800 border border-gray-700 hover:border-gray-500 focus:border-gray-400 rounded-md px-3 py-2 font-mono text-xs text-gray-200 cursor-pointer outline-none transition-colors" value="bc1qay2l04mmqhztq8mj7usjlff22ay6a37x9pl9uk" readonly />
+        </div>
+        <div class="space-y-1">
+          <label class="block font-semibold text-gray-300">Ethereum, Polygon &amp; Arbitrum (ETH, POL, ARB or Any Stablecoins)</label>
+          <input type="text" class="crypto-input w-full bg-gray-800 border border-gray-700 hover:border-gray-500 focus:border-gray-400 rounded-md px-3 py-2 font-mono text-xs text-gray-200 cursor-pointer outline-none transition-colors" value="0xFD531dc8e3E78C57212F303f684f5A2aD312f7ca" readonly />
+        </div>
+        <div class="space-y-1">
+          <label class="block font-semibold text-gray-300">Solana (SOL) or any stablecoins</label>
+          <input type="text" class="crypto-input w-full bg-gray-800 border border-gray-700 hover:border-gray-500 focus:border-gray-400 rounded-md px-3 py-2 font-mono text-xs text-gray-200 cursor-pointer outline-none transition-colors" value="8LFVByQUKJVGnBBoAso9KqCbUnFtm875gMkumMRNnEZ2" readonly />
+        </div>
+        <div class="space-y-1">
+          <label class="block font-semibold text-gray-300">Tron (TRX) or stablecoins</label>
+          <input type="text" class="crypto-input w-full bg-gray-800 border border-gray-700 hover:border-gray-500 focus:border-gray-400 rounded-md px-3 py-2 font-mono text-xs text-gray-200 cursor-pointer outline-none transition-colors" value="TMEeyojQaC6HXBww7FGQKkF1ZcDeUr3esW" readonly />
+        </div>
+        <div class="space-y-1">
+          <label class="block font-semibold text-gray-300">Kaspa (KAS)</label>
+          <input type="text" class="crypto-input w-full bg-gray-800 border border-gray-700 hover:border-gray-500 focus:border-gray-400 rounded-md px-3 py-2 font-mono text-xs text-gray-200 cursor-pointer outline-none transition-colors" value="kaspa:qrzd6vvd9h32cxr776l5vx3q94uyyp9wp7fjs36qjx3hltldxz0kwh9qy9hak" readonly />
+        </div>
+        <div class="space-y-1">
+          <label class="block font-semibold text-gray-300">Monero (XMR)</label>
+          <input type="text" class="crypto-input w-full bg-gray-800 border border-gray-700 hover:border-gray-500 focus:border-gray-400 rounded-md px-3 py-2 font-mono text-xs text-gray-200 cursor-pointer outline-none transition-colors" value="46Aff9taPnbDqdkbSJ8rAzWqAyuKugt3b87irbcUcbLiSkgPff1YFRW3SRoLJtaA4sQhFTbdy7VFa97LpN4yhXRp3vz9vnj" readonly />
+        </div>
+        <div class="space-y-1">
+          <label class="block font-semibold text-gray-300">Litecoin (LTC)</label>
+          <input type="text" class="crypto-input w-full bg-gray-800 border border-gray-700 hover:border-gray-500 focus:border-gray-400 rounded-md px-3 py-2 font-mono text-xs text-gray-200 cursor-pointer outline-none transition-colors" value="ltc1qvrhhgvyhl7f08r9pmchnzzfhgffuzwzqfpr3hm" readonly />
+        </div>
+        <div class="space-y-1">
+          <label class="block font-semibold text-gray-300">Bitcoin Cash (BCH)</label>
+          <input type="text" class="crypto-input w-full bg-gray-800 border border-gray-700 hover:border-gray-500 focus:border-gray-400 rounded-md px-3 py-2 font-mono text-xs text-gray-200 cursor-pointer outline-none transition-colors" value="qqe99z466a8wdknxvxkcw60p72ddhkg2lvfuh9jqzz" readonly />
+        </div>
+      </div>
+
+      <!-- Footer -->
+      <div class="bg-gray-800 px-5 py-3 border-t border-gray-700 flex items-center justify-between shrink-0">
+        <span class="text-[11px] text-gray-400">Click any field to copy its address to clipboard</span>
+        <button id="closeDonationFooterBtn" class="bg-gray-700 hover:bg-gray-600 text-gray-200 text-xs font-bold py-1.5 px-4 rounded transition-colors">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Copy Confirmation Toast -->
+  <div id="rf-toast" class="fixed bottom-5 right-5 z-[10000] pointer-events-none bg-green-600 text-white border border-green-500 px-4 py-2.5 rounded-lg text-xs font-bold shadow-xl opacity-0 translate-y-4 transition-all duration-200">
+    Address copied to clipboard!
   </div>
 
   <!-- Export / Render Settings Modal -->
@@ -4175,6 +4238,61 @@ if (renderCaps.hasHardware) {
     window.addEventListener("click", () => {
       if (!aboutDropdown.classList.contains("hidden")) aboutDropdown.classList.add("hidden");
       if (!fileDropdown.classList.contains("hidden")) fileDropdown.classList.add("hidden");
+    });
+
+    // Support & Donations Modal Controls
+    const supportBtn = document.getElementById("supportBtn");
+    const donationBtn = document.getElementById("donationBtn");
+    const donationModal = document.getElementById("donationModal");
+    const closeDonationBtn = document.getElementById("closeDonationBtn");
+    const closeDonationFooterBtn = document.getElementById("closeDonationFooterBtn");
+    const rfToast = document.getElementById("rf-toast");
+    let rfToastTimer = null;
+
+    function showCopyToast(msg) {
+      rfToast.textContent = msg;
+      rfToast.classList.remove("opacity-0", "translate-y-4");
+      rfToast.classList.add("opacity-100", "translate-y-0");
+      clearTimeout(rfToastTimer);
+      rfToastTimer = setTimeout(() => {
+        rfToast.classList.add("opacity-0", "translate-y-4");
+        rfToast.classList.remove("opacity-100", "translate-y-0");
+      }, 2200);
+    }
+
+    const closeDonationModal = () => donationModal.classList.add("hidden");
+
+    supportBtn.addEventListener("click", () => {
+      window.electronAPI.openLink("https://discord.com/invite/D8WCtDD");
+    });
+
+    donationBtn.addEventListener("click", () => {
+      donationModal.classList.remove("hidden");
+    });
+
+    closeDonationBtn.addEventListener("click", closeDonationModal);
+    closeDonationFooterBtn.addEventListener("click", closeDonationModal);
+
+    donationModal.addEventListener("click", (e) => {
+      if (e.target === donationModal) closeDonationModal();
+    });
+
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && !donationModal.classList.contains("hidden")) {
+        closeDonationModal();
+      }
+    });
+
+    donationModal.querySelectorAll(".crypto-input").forEach((input) => {
+      input.addEventListener("click", async () => {
+        input.select();
+        try {
+          await navigator.clipboard.writeText(input.value);
+        } catch {
+          document.execCommand("copy");
+        }
+        showCopyToast("Address copied to clipboard!");
+      });
     });
   </script>
 </body>
