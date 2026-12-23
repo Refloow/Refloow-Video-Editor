@@ -674,6 +674,12 @@
                 </svg>
                 <span>Animate</span>
               </button>
+              <button class="pool-nav-btn" data-tab="library" title="Persistent User Library (Saved Across All Projects)">
+                <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z" />
+                </svg>
+                <span>Library</span>
+              </button>
             </nav>
 
             <!-- Tab Contents -->
@@ -703,6 +709,21 @@
                   <span class="text-[11px] text-gray-400 block">Drag onto a video clip cut to animate it forward</span>
                 </div>
                 <div id="animationsList" class="space-y-2 overflow-y-auto flex-grow bg-gray-800 rounded p-2"></div>
+              </div>
+
+              <!-- TAB 4: PERSISTENT USER LIBRARY -->
+              <div id="tab-library" class="hidden flex-1 flex flex-col min-h-0">
+                <div class="flex items-center justify-between mb-1.5 shrink-0">
+                  <span class="text-[11px] text-gray-400">Saved Across Projects</span>
+                  <button id="libraryAddBtn" class="text-[11px] bg-blue-600 hover:bg-blue-500 px-2 py-0.5 rounded font-semibold">+ Add</button>
+                </div>
+                <div class="relative mb-2 shrink-0">
+                  <input id="librarySearchInput" type="text" placeholder="Search library..." class="w-full bg-gray-800 border border-gray-700 focus:border-blue-500 rounded px-2.5 py-1 pr-6 text-xs text-white placeholder-gray-500 outline-none transition-colors" />
+                  <button id="librarySearchClearBtn" class="hidden absolute right-1.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-white text-[11px] px-1" title="Clear search">&#10005;</button>
+                </div>
+                <div id="userLibraryList" class="space-y-2 overflow-y-auto flex-grow bg-gray-800 rounded p-2 text-xs">
+                  <p class="text-gray-500">Add reusable clips, memes, images, or sound effects here.</p>
+                </div>
               </div>
             </div>
           </div>
@@ -994,6 +1015,10 @@
       const mediaPool = document.getElementById("mediaPool");
       const textPresetsList = document.getElementById("textPresetsList");
       const animationsList = document.getElementById("animationsList");
+      const userLibraryList = document.getElementById("userLibraryList");
+      const libraryAddBtn = document.getElementById("libraryAddBtn");
+      const librarySearchInput = document.getElementById("librarySearchInput");
+      const librarySearchClearBtn = document.getElementById("librarySearchClearBtn");
       const leftPanelTitle = document.getElementById("left-panel-title");
 
       const tracksContainer = document.getElementById("tracks-container");
@@ -1061,6 +1086,7 @@
 
       // Core Editor State
       let mediaFiles = [];
+      let libraryFiles = [];
       let editDecisionList = { video: [], audio: [], overlays: [] };
       const mediaVisualCache = new Map();
 
@@ -1210,9 +1236,14 @@
       }
 
       // ==========================================
-      // LEFT SIDEBAR NAVIGATION (MEDIA / TEXT / ANIMATIONS)
+      // LEFT SIDEBAR NAVIGATION (MEDIA / TEXT / ANIMATIONS / LIBRARY)
       // ==========================================
-      const tabTitles = { media: "Media Pool", text: "Text Elements", animations: "Animations & Transitions" };
+      const tabTitles = {
+        media: "Media Pool",
+        text: "Text Elements",
+        animations: "Animations & Transitions",
+        library: "User Library"
+      };
       document.querySelectorAll(".pool-nav-btn").forEach((btn) => {
         btn.addEventListener("click", () => {
           const targetTab = btn.dataset.tab;
@@ -1220,6 +1251,7 @@
           document.getElementById("tab-media").classList.toggle("hidden", targetTab !== "media");
           document.getElementById("tab-text").classList.toggle("hidden", targetTab !== "text");
           document.getElementById("tab-animations").classList.toggle("hidden", targetTab !== "animations");
+          document.getElementById("tab-library").classList.toggle("hidden", targetTab !== "library");
           leftPanelTitle.textContent = tabTitles[targetTab] || "Media Pool";
         });
       });
@@ -2561,6 +2593,147 @@
       poolImportBtn.addEventListener("click", handleImportMedia);
 
       // ==========================================
+      // PERSISTENT USER LIBRARY (REUSABLE ASSETS)
+      // ==========================================
+      function persistUserLibrary() {
+        window.electronAPI.saveUserLibrary(libraryFiles);
+      }
+
+      function renderUserLibrary() {
+        const query = (librarySearchInput.value || "").trim().toLowerCase();
+        librarySearchClearBtn.classList.toggle("hidden", query.length === 0);
+        userLibraryList.innerHTML = "";
+
+        if (libraryFiles.length === 0) {
+          userLibraryList.innerHTML = `<p class="text-gray-500">Add reusable clips, memes, images, or sound effects here.</p>`;
+          return;
+        }
+
+        const filtered = libraryFiles.filter((file) => {
+          if (!query) return true;
+          const typeTag = file.isImage ? "image picture photo" : (file.isAudio ? "audio sound sfx music" : "video clip");
+          return file.name.toLowerCase().includes(query) || typeTag.includes(query);
+        });
+
+        if (filtered.length === 0) {
+          userLibraryList.innerHTML = `<p class="text-gray-500">No library items match "${librarySearchInput.value.replace(/</g, "&lt;")}".</p>`;
+          return;
+        }
+
+        filtered.forEach((file) => {
+          const isMissing = file.exists === false;
+          const borderClass = isMissing
+            ? "border-l-4 border-red-500 opacity-65"
+            : (file.isImage
+              ? "border-l-4 border-amber-500"
+              : (file.isAudio ? "border-l-4 border-green-500" : "border-l-4 border-blue-500"));
+          const icon = file.isImage ? "🖼" : (file.isAudio ? "🎵" : "🎬");
+
+          const card = document.createElement("div");
+          card.className = `group bg-gray-700 p-2 rounded-lg hover:bg-gray-600 flex items-center justify-between gap-1.5 ${isMissing ? "cursor-not-allowed" : "cursor-grab"} ${borderClass}`;
+          card.draggable = !isMissing;
+          card.title = isMissing
+            ? `File missing on disk: ${file.path}`
+            : `${file.name} — Drag to timeline or double-click to add at playhead`;
+
+          const nameSpan = document.createElement("span");
+          nameSpan.className = "truncate flex-1";
+          nameSpan.textContent = `${icon} ${file.name}`;
+          card.appendChild(nameSpan);
+
+          if (isMissing) {
+            const missTag = document.createElement("span");
+            missTag.className = "text-[9px] font-bold bg-red-600/80 text-white px-1.5 py-0.5 rounded shrink-0";
+            missTag.textContent = "Missing";
+            card.appendChild(missTag);
+          }
+
+          const removeBtn = document.createElement("button");
+          removeBtn.className = "text-gray-400 hover:text-red-400 text-[11px] px-1 rounded opacity-0 group-hover:opacity-100 transition-opacity shrink-0";
+          removeBtn.title = "Remove from Library";
+          removeBtn.innerHTML = "&#10005;";
+          removeBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            libraryFiles = libraryFiles.filter((f) => f.id !== file.id);
+            persistUserLibrary();
+            renderUserLibrary();
+            showStatus(`Removed "${file.name}" from Library`, 1800);
+          });
+          card.appendChild(removeBtn);
+
+          if (!isMissing) {
+            card.addEventListener("dragstart", (e) => {
+              draggedMediaFile = file;
+              e.dataTransfer.setData("text/plain", file.id);
+            });
+            card.addEventListener("dragend", () => {
+              draggedMediaFile = null;
+              dropGhost.classList.add("hidden");
+              showSnapIndicator(null);
+            });
+            card.addEventListener("dblclick", () => {
+              if (file.isImage) {
+                const ovTrack = document.querySelector(".overlay-track");
+                if (ovTrack) addImageOverlayToTimeline(file, ovTrack, currentTimelineTime);
+              } else {
+                const targetTrack = document.querySelector(file.isAudio ? ".audio-track" : ".video-track");
+                if (targetTrack) {
+                  const rect = targetTrack.getBoundingClientRect();
+                  const syntheticDrop = {
+                    clientX: rect.left + currentTimelineTime * pixelsPerSecond,
+                    altKey: false
+                  };
+                  addClipToTimeline(file, targetTrack, syntheticDrop);
+                }
+              }
+            });
+          }
+
+          userLibraryList.appendChild(card);
+        });
+      }
+
+      libraryAddBtn.addEventListener("click", async () => {
+        const filePaths = await window.electronAPI.openFile();
+        if (!filePaths || filePaths.length === 0) return;
+
+        let addedCount = 0;
+        filePaths.forEach((filePath) => {
+          if (libraryFiles.some((f) => f.path.toLowerCase() === filePath.toLowerCase())) return;
+          const name = filePath.split(/[\\/]/).pop();
+          const ext = name.split(".").pop().toLowerCase();
+          const isAudio = ["mp3", "wav", "aac", "m4a"].includes(ext);
+          const isImage = ["png", "jpg", "jpeg", "webp", "gif", "bmp"].includes(ext);
+
+          libraryFiles.push({
+            id: `lib_${Date.now()}_${Math.random()}`,
+            path: filePath,
+            name,
+            isAudio,
+            isImage,
+            duration: isImage ? 4 : 5,
+            exists: true
+          });
+          addedCount++;
+        });
+
+        if (addedCount > 0) {
+          persistUserLibrary();
+          renderUserLibrary();
+          showStatus(`Added ${addedCount} file${addedCount === 1 ? "" : "s"} to User Library`, 2000);
+        } else {
+          showStatus("Selected file(s) are already in your Library.", 2000);
+        }
+      });
+
+      librarySearchInput.addEventListener("input", renderUserLibrary);
+      librarySearchClearBtn.addEventListener("click", () => {
+        librarySearchInput.value = "";
+        renderUserLibrary();
+        librarySearchInput.focus();
+      });
+
+      // ==========================================
       // TIMELINE DRAG & DROP (MEDIA, TEXT, IMAGES, TRANSITIONS)
       // ==========================================
       function findTransitionDropTargetClip(e) {
@@ -2705,8 +2878,12 @@
 
         // Handle Media File Drop (Video / Audio / Image)
         const mediaId = e.dataTransfer.getData("text/plain");
-        const mediaFile = mediaFiles.find((f) => f.id === mediaId);
+        const mediaFile = mediaFiles.find((f) => f.id === mediaId) || libraryFiles.find((f) => f.id === mediaId);
         if (!mediaFile) return;
+        if (mediaFile.exists === false) {
+          showStatus(`File not found on disk: ${mediaFile.name}`, 3000);
+          return;
+        }
 
         if (mediaFile.isImage) {
           const destTrack = targetTrack.classList.contains("overlay-track")
@@ -3377,6 +3554,12 @@
           if (!clip.isOverlay) renderClipVisuals(el, clip);
           if (!clip.isOverlay && !clip.isAudio && clip.transitionIn) renderTransitionBadge(clip);
         };
+
+        [...editDecisionList.video, ...editDecisionList.audio].forEach((c) => {
+          if (!mediaVisualCache.has(c.mediaId)) {
+            generateMediaVisuals({ id: c.mediaId, path: c.filePath, name: c.name, isAudio: c.isAudio, isImage: false });
+          }
+        });
 
         editDecisionList.overlays.forEach((c) => mountClip(c, ".overlay-track"));
         editDecisionList.video.forEach((c) => mountClip(c, ".video-track"));
@@ -4065,6 +4248,9 @@ if (renderCaps.hasHardware) {
           mediaFiles.forEach((f) => {
             if (!f.isImage) generateMediaVisuals(f);
           });
+          [...editDecisionList.video, ...editDecisionList.audio].forEach((c) => {
+            generateMediaVisuals({ id: c.mediaId, path: c.filePath, name: c.name, isAudio: c.isAudio, isImage: false });
+          });
           document.querySelectorAll(".timeline-clip").forEach((el) => {
             const clip = findClipInEDL(el.dataset.clipId);
             if (clip && !clip.isOverlay) renderClipVisuals(el, clip);
@@ -4189,11 +4375,17 @@ if (renderCaps.hasHardware) {
         }
       });
 
-      // Boot: Load saved settings & check for crash recovery snapshot
+      // Boot: Load saved settings, persistent User Library & check for crash recovery snapshot
       (async () => {
         try {
           const loaded = await window.electronAPI.getSettings();
           applySettingsToRuntime(loaded, true);
+
+          const savedLibrary = await window.electronAPI.getUserLibrary();
+          if (Array.isArray(savedLibrary)) {
+            libraryFiles = savedLibrary;
+            renderUserLibrary();
+          }
 
           const recovery = await window.electronAPI.checkAutosave();
           if (recovery && recovery.exists && recovery.projectData) {
