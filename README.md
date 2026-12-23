@@ -18,8 +18,11 @@ Refloow Video Editor Official GitHub Repository
 
 The goal of this project is to make local video editing accessible to everyone, whether you are trimming quick clips or putting together full multi-track edits. All media processing and rendering run locally on your machine through FFmpeg. Everything stays completely private, with no accounts, subscriptions, watermarks, or data collection.
 
-General showcase:
-<img width="1917" height="1030" alt="image" src="https://github.com/user-attachments/assets/3e26bc30-50c6-4782-9efa-6b59b920a329" />
+showcase
+<img width="1918" height="985" alt="Screenshot 2026-12-23 184548" src="https://github.com/user-attachments/assets/2e7ef8b4-2ec6-482f-b78f-c28f97ed6510" />
+
+TEXT:
+<img width="1917" height="992" alt="screenshot 2" src="https://github.com/user-attachments/assets/7f40b7e5-8c8d-4cfa-a210-0563b3c8264e" />
 
 Animations
 <img width="1915" height="1032" alt="image" src="https://github.com/user-attachments/assets/535fd535-48c8-4d1c-acfd-8cdbaa2d1197" />
