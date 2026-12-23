@@ -21,6 +21,60 @@ let supportedXfadesCache = null;
 let renderCapabilitiesCache = null;
 let activeRenderProcess = null;
 let isRenderCancelled = false;
+let isProjectDirtyState = false;
+let isForceClosing = false;
+
+const DEFAULT_APP_SETTINGS = {
+    autosaveIntervalMin: 5,
+    defaultExportDir: '',
+    defaultTextDuration: 4,
+    defaultImageDuration: 4,
+    defaultTransitionDuration: 0.75,
+    defaultSnapEnabled: true,
+    snapThresholdPx: 10,
+    enableThumbnails: true,
+    enableWaveforms: true,
+    frameStepFps: 30,
+    rememberRenderSettings: true,
+    openFolderAfterRender: false,
+    lastRenderSettings: null
+};
+
+function getSettingsPath() {
+    return path.join(app.getPath('userData'), 'app-settings.json');
+}
+
+function loadAppSettings() {
+    try {
+        const raw = fs.readFileSync(getSettingsPath(), 'utf-8');
+        return { ...DEFAULT_APP_SETTINGS, ...JSON.parse(raw) };
+    } catch {
+        return { ...DEFAULT_APP_SETTINGS };
+    }
+}
+
+function saveAppSettings(patch) {
+    const merged = { ...loadAppSettings(), ...patch };
+    try {
+        fs.writeFileSync(getSettingsPath(), JSON.stringify(merged, null, 2), 'utf-8');
+    } catch (err) {
+        console.error('Failed to save app settings:', err.message);
+    }
+    return merged;
+}
+
+function getAutosavePath() {
+    return path.join(app.getPath('userData'), 'autosave-recovery.rve');
+}
+
+function clearAutosaveFile() {
+    try {
+        const p = getAutosavePath();
+        if (fs.existsSync(p)) fs.unlinkSync(p);
+    } catch (err) {
+        console.warn('Could not remove autosave file:', err.message);
+    }
+}
 
 function getSupportedXfades() {
     if (supportedXfadesCache) return Promise.resolve(supportedXfadesCache);
@@ -143,8 +197,61 @@ function createWindow() {
         }, revealDelay);
     });
 
+    mainWindow.on('close', (event) => {
+        if (isForceClosing) return;
+
+        if (activeRenderProcess && !activeRenderProcess.killed) {
+            event.preventDefault();
+            const choice = dialog.showMessageBoxSync(mainWindow, {
+                type: 'warning',
+                title: 'Render in Progress',
+                message: 'A video is currently being exported.',
+                detail: 'Closing now will cancel the export and delete the incomplete video file.',
+                buttons: ['Cancel Render & Close', 'Keep Rendering'],
+                defaultId: 1,
+                cancelId: 1
+            });
+            if (choice === 0) {
+                isRenderCancelled = true;
+                try { activeRenderProcess.kill(); } catch (_) { /* ignore */ }
+                activeRenderProcess = null;
+                clearAutosaveFile();
+                isForceClosing = true;
+                mainWindow.close();
+            }
+            return;
+        }
+
+        if (isProjectDirtyState) {
+            event.preventDefault();
+            const choice = dialog.showMessageBoxSync(mainWindow, {
+                type: 'warning',
+                title: 'Unsaved Changes',
+                message: 'Do you want to save changes to your project before closing?',
+                detail: 'Your unsaved edits will be lost if you close without saving.',
+                buttons: ['Save', "Don't Save", 'Cancel'],
+                defaultId: 0,
+                cancelId: 2
+            });
+
+            if (choice === 0) {
+                mainWindow.webContents.send('project:request-save-and-close');
+            } else if (choice === 1) {
+                clearAutosaveFile();
+                isForceClosing = true;
+                mainWindow.close();
+            }
+            return;
+        }
+
+        // Clean close with no unsaved edits — remove recovery snapshot
+        clearAutosaveFile();
+    });
+
     mainWindow.on('closed', () => {
         mainWindow = null;
+        isForceClosing = false;
+        isProjectDirtyState = false;
         if (activeRenderProcess && !activeRenderProcess.killed) {
             isRenderCancelled = true;
             try { activeRenderProcess.kill(); } catch (_) { /* ignore */ }
@@ -454,10 +561,14 @@ ipcMain.handle('dialog:chooseExportPath', async (_event, options = {}) => {
     const ext = (options.format || 'mp4').toLowerCase();
     const filterNames = { mp4: 'MP4 Video', mov: 'QuickTime Movie', mkv: 'Matroska Video', webm: 'WebM Video' };
     const defaultName = options.defaultName || `rendered-video-${Date.now()}.${ext}`;
+    const savedDir = loadAppSettings().defaultExportDir;
+    const defaultPath = (savedDir && fs.existsSync(savedDir))
+        ? path.join(savedDir, defaultName)
+        : defaultName;
 
     const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
         title: 'Choose Export Location',
-        defaultPath: defaultName,
+        defaultPath,
         filters: [{ name: filterNames[ext] || 'Video File', extensions: [ext] }]
     });
     return canceled ? { canceled: true } : { canceled: false, filePath };
@@ -856,6 +967,89 @@ ipcMain.handle('render-video', async (_event, payload) => {
         cleanupTempFiles();
         console.error('Render setup error:', error);
         return { success: false, message: `Render error: ${error.message}` };
+    }
+});
+
+// ==========================================
+// SETTINGS, AUTOSAVE & CLOSE PROTECTION IPC
+// ==========================================
+ipcMain.handle('settings:get', () => loadAppSettings());
+
+ipcMain.handle('settings:save', (_event, patch) => saveAppSettings(patch || {}));
+
+ipcMain.handle('settings:reset', () => {
+    try {
+        fs.writeFileSync(getSettingsPath(), JSON.stringify(DEFAULT_APP_SETTINGS, null, 2), 'utf-8');
+    } catch (err) {
+        console.error('Failed to reset settings:', err.message);
+    }
+    return { ...DEFAULT_APP_SETTINGS };
+});
+
+ipcMain.handle('dialog:browseFolder', async (_event, title = 'Select Default Export Folder') => {
+    const { canceled, filePaths } = await dialog.showOpenDialog(mainWindow, {
+        title,
+        properties: ['openDirectory', 'createDirectory']
+    });
+    return canceled || !filePaths.length ? null : filePaths[0];
+});
+
+ipcMain.on('shell:showInFolder', (_event, filePath) => {
+    if (filePath && fs.existsSync(filePath)) {
+        shell.showItemInFolder(filePath);
+    }
+});
+
+ipcMain.handle('autosave:write', (_event, projectData) => {
+    try {
+        fs.writeFileSync(getAutosavePath(), JSON.stringify(projectData), 'utf-8');
+        return { success: true };
+    } catch (err) {
+        return { success: false, message: err.message };
+    }
+});
+
+ipcMain.handle('autosave:check', () => {
+    try {
+        const p = getAutosavePath();
+        if (!fs.existsSync(p)) return { exists: false };
+        const projectData = JSON.parse(fs.readFileSync(p, 'utf-8'));
+
+        const missingFiles = [];
+        const checked = new Set();
+        const checkPath = (fp) => {
+            if (!fp || checked.has(fp)) return;
+            checked.add(fp);
+            if (!fs.existsSync(fp)) missingFiles.push(fp);
+        };
+        (projectData.mediaFiles || []).forEach((m) => checkPath(m.path));
+        (projectData.editDecisionList?.video || []).forEach((c) => checkPath(c.filePath));
+        (projectData.editDecisionList?.audio || []).forEach((c) => checkPath(c.filePath));
+        (projectData.editDecisionList?.overlays || []).forEach((o) => {
+            if (o.overlayType === 'image') checkPath(o.filePath);
+        });
+
+        return { exists: true, projectData, savedAt: projectData.savedAt || null, missingFiles };
+    } catch {
+        clearAutosaveFile();
+        return { exists: false };
+    }
+});
+
+ipcMain.handle('autosave:clear', () => {
+    clearAutosaveFile();
+    return { success: true };
+});
+
+ipcMain.on('project:set-dirty', (_event, dirty) => {
+    isProjectDirtyState = Boolean(dirty);
+});
+
+ipcMain.on('window-force-close', () => {
+    clearAutosaveFile();
+    isForceClosing = true;
+    if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.close();
     }
 });
 
