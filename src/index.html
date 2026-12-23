@@ -231,7 +231,7 @@
     <div class="flex items-center h-full">
       <div class="flex items-center space-x-2 px-4 no-drag">
         <button id="quickSaveBtn" class="bg-gray-700 hover:bg-gray-600 text-gray-100 text-xs font-semibold py-1 px-2.5 rounded transition-colors border border-gray-600" title="Save Project (Ctrl+S)">
-          💾 Save
+          Save
         </button>
         <button id="importBtn" class="bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold py-1 px-3 rounded transition-colors">
           Import Media
@@ -254,6 +254,144 @@
       <h2 class="text-xl mb-4 font-bold">Settings</h2>
       <p class="text-gray-400 mb-6 text-sm">Application preferences go here.</p>
       <button id="closeSettingsBtn" class="bg-gray-600 hover:bg-gray-500 py-1 px-4 rounded text-sm font-bold">Close</button>
+    </div>
+  </div>
+
+  <!-- Export / Render Settings Modal -->
+  <div id="renderModal" class="hidden fixed inset-0 bg-black/70 flex items-center justify-center z-50 no-drag p-4">
+    <div class="bg-gray-900 border border-gray-700 rounded-xl shadow-2xl w-full max-w-[560px] overflow-hidden flex flex-col">
+      <!-- Header -->
+      <div class="bg-gray-800 px-5 py-3.5 border-b border-gray-700 flex items-center justify-between">
+        <div>
+          <h2 class="text-base font-bold text-white">Export Video</h2>
+          <p id="render-summary-line" class="text-[11px] text-gray-400 mt-0.5">Preparing timeline summary...</p>
+        </div>
+        <span id="render-hw-badge" class="text-[10px] font-semibold px-2 py-0.5 rounded bg-gray-700 text-gray-300 border border-gray-600">Detecting encoders...</span>
+      </div>
+
+      <!-- Settings Form View -->
+      <div id="render-settings-view" class="p-5 space-y-4 text-xs">
+        <!-- Output File Row -->
+        <div>
+          <label class="block text-gray-400 font-semibold mb-1 uppercase tracking-wider text-[10px]">Output Destination</label>
+          <div class="flex gap-2">
+            <input id="render-output-path" type="text" readonly placeholder="Will prompt for save location on Render..." class="flex-1 bg-gray-800 border border-gray-700 rounded px-2.5 py-1.5 text-gray-200 text-xs outline-none" />
+            <button id="render-browse-btn" class="bg-gray-700 hover:bg-gray-600 border border-gray-600 text-white px-3 py-1.5 rounded font-semibold transition-colors">Browse...</button>
+          </div>
+        </div>
+
+        <!-- Video Settings Grid -->
+        <div class="bg-gray-800/60 border border-gray-700/80 rounded-lg p-3.5 space-y-3">
+          <div class="text-[10px] font-bold text-blue-400 uppercase tracking-wider">Video Settings</div>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-gray-300 mb-1">Format</label>
+              <select id="render-format" class="w-full bg-gray-900 border border-gray-700 rounded px-2 py-1.5 text-white outline-none focus:border-blue-500"></select>
+            </div>
+            <div>
+              <label class="block text-gray-300 mb-1">Encoder</label>
+              <select id="render-encoder" class="w-full bg-gray-900 border border-gray-700 rounded px-2 py-1.5 text-white outline-none focus:border-blue-500"></select>
+            </div>
+            <div>
+              <label class="block text-gray-300 mb-1">Resolution</label>
+              <select id="render-resolution" class="w-full bg-gray-900 border border-gray-700 rounded px-2 py-1.5 text-white outline-none focus:border-blue-500">
+                <option value="source">Match Source (Original)</option>
+                <option value="2160p">4K UHD (3840 × 2160)</option>
+                <option value="1440p">1440p QHD (2560 × 1440)</option>
+                <option value="1080p">1080p Full HD (1920 × 1080)</option>
+                <option value="720p">720p HD (1280 × 720)</option>
+                <option value="480p">480p SD (854 × 480)</option>
+                <option value="vertical_1080p">Vertical 9:16 (1080 × 1920)</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-gray-300 mb-1">Frame Rate</label>
+              <select id="render-fps" class="w-full bg-gray-900 border border-gray-700 rounded px-2 py-1.5 text-white outline-none focus:border-blue-500">
+                <option value="24">24 fps (Cinematic)</option>
+                <option value="30" selected>30 fps (Standard)</option>
+                <option value="60">60 fps (Smooth)</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-gray-300 mb-1">Quality</label>
+              <select id="render-quality" class="w-full bg-gray-900 border border-gray-700 rounded px-2 py-1.5 text-white outline-none focus:border-blue-500">
+                <option value="master">Master / Near-Lossless</option>
+                <option value="high">High Quality</option>
+                <option value="balanced" selected>Balanced (Recommended)</option>
+                <option value="web">Compact / Web</option>
+                <option value="small">Small File Size</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-gray-300 mb-1">Encoding Speed</label>
+              <select id="render-speed" class="w-full bg-gray-900 border border-gray-700 rounded px-2 py-1.5 text-white outline-none focus:border-blue-500">
+                <option value="ultrafast">Ultrafast (Largest File)</option>
+                <option value="fast" selected>Fast (Recommended)</option>
+                <option value="medium">Medium (Better Compression)</option>
+                <option value="slow">Slow (Best Compression)</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <!-- Audio Settings Grid -->
+        <div class="bg-gray-800/60 border border-gray-700/80 rounded-lg p-3.5 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <span class="text-[10px] font-bold text-green-400 uppercase tracking-wider">Audio Settings</span>
+            <label class="flex items-center gap-1.5 text-gray-300 cursor-pointer select-none">
+              <input id="render-include-audio" type="checkbox" checked class="accent-green-500 rounded" />
+              <span>Export Audio</span>
+            </label>
+          </div>
+          <div id="render-audio-fields" class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-gray-300 mb-1">Audio Bitrate</label>
+              <select id="render-audio-bitrate" class="w-full bg-gray-900 border border-gray-700 rounded px-2 py-1.5 text-white outline-none focus:border-green-500">
+                <option value="128k">128 kbps (Standard)</option>
+                <option value="192k" selected>192 kbps (Recommended)</option>
+                <option value="256k">256 kbps (High)</option>
+                <option value="320k">320 kbps (Studio)</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-gray-300 mb-1">Sample Rate</label>
+              <select id="render-sample-rate" class="w-full bg-gray-900 border border-gray-700 rounded px-2 py-1.5 text-white outline-none focus:border-green-500">
+                <option value="44100" selected>44.1 kHz (Standard)</option>
+                <option value="48000">48 kHz (Pro Video)</option>
+              </select>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Active Rendering Progress View -->
+      <div id="render-progress-view" class="hidden p-6 space-y-4">
+        <div class="flex items-center justify-between text-sm">
+          <span id="render-active-status" class="font-semibold text-gray-200">Preparing overlays & starting encoder...</span>
+          <span id="render-active-pct" class="font-mono font-bold text-green-400">0%</span>
+        </div>
+        <div class="w-full h-3.5 bg-gray-800 rounded-full overflow-hidden border border-gray-700">
+          <div id="render-active-bar" class="h-full bg-gradient-to-r from-blue-500 to-green-500 transition-all duration-150" style="width: 0%;"></div>
+        </div>
+        <div class="flex items-center justify-between text-[11px] font-mono text-gray-400">
+          <span id="render-active-time">00:00.00 / 00:00.00</span>
+          <span id="render-active-speed">Speed: —</span>
+          <span id="render-active-elapsed">Elapsed: 00:00</span>
+        </div>
+      </div>
+
+      <!-- Footer Actions -->
+      <div class="bg-gray-800 px-5 py-3 border-t border-gray-700 flex items-center justify-end gap-2.5">
+        <button id="render-cancel-btn" class="bg-gray-700 hover:bg-gray-600 text-gray-200 text-xs font-bold py-2 px-4 rounded-lg transition-colors">
+          Cancel
+        </button>
+        <button id="render-confirm-btn" class="bg-green-600 hover:bg-green-500 text-white text-xs font-bold py-2 px-5 rounded-lg transition-colors shadow">
+          Render Video
+        </button>
+        <button id="render-abort-btn" class="hidden bg-red-600 hover:bg-red-500 text-white text-xs font-bold py-2 px-5 rounded-lg transition-colors">
+          Cancel Render
+        </button>
+      </div>
     </div>
   </div>
 
@@ -3299,47 +3437,255 @@
       window.addEventListener("click", () => { contextMenu.style.display = "none"; });
 
       // ==========================================
-      // RENDER VIDEO TRIGGER
+      // EXPORT / RENDER SETTINGS MODAL & CONTROLLER
       // ==========================================
+      const renderModal = document.getElementById("renderModal");
+      const renderSummaryLine = document.getElementById("render-summary-line");
+      const renderHwBadge = document.getElementById("render-hw-badge");
+      const renderSettingsView = document.getElementById("render-settings-view");
+      const renderProgressView = document.getElementById("render-progress-view");
+      const renderOutputPathInput = document.getElementById("render-output-path");
+      const renderBrowseBtn = document.getElementById("render-browse-btn");
+      const renderFormatSelect = document.getElementById("render-format");
+      const renderEncoderSelect = document.getElementById("render-encoder");
+      const renderResolutionSelect = document.getElementById("render-resolution");
+      const renderFpsSelect = document.getElementById("render-fps");
+      const renderQualitySelect = document.getElementById("render-quality");
+      const renderSpeedSelect = document.getElementById("render-speed");
+      const renderIncludeAudio = document.getElementById("render-include-audio");
+      const renderAudioFields = document.getElementById("render-audio-fields");
+      const renderAudioBitrate = document.getElementById("render-audio-bitrate");
+      const renderSampleRate = document.getElementById("render-sample-rate");
+
+      const renderActiveStatus = document.getElementById("render-active-status");
+      const renderActivePct = document.getElementById("render-active-pct");
+      const renderActiveBar = document.getElementById("render-active-bar");
+      const renderActiveTime = document.getElementById("render-active-time");
+      const renderActiveSpeed = document.getElementById("render-active-speed");
+      const renderActiveElapsed = document.getElementById("render-active-elapsed");
+
+      const renderCancelBtn = document.getElementById("render-cancel-btn");
+      const renderConfirmBtn = document.getElementById("render-confirm-btn");
+      const renderAbortBtn = document.getElementById("render-abort-btn");
+
+      let renderCaps = null;
+      let isRenderingNow = false;
+      let chosenExportPath = "";
       let removeProgressListener = null;
+      let renderElapsedInterval = null;
+
+      function syncEncodersForSelectedFormat() {
+        if (!renderCaps) return;
+        const fmt = renderFormatSelect.value || "mp4";
+        const prevEnc = renderEncoderSelect.value;
+        const compatible = renderCaps.encoders.filter((e) => e.containers.includes(fmt));
+
+        renderEncoderSelect.innerHTML = "";
+        compatible.forEach((enc) => {
+          const opt = document.createElement("option");
+          opt.value = enc.id;
+          opt.textContent = enc.label;
+          renderEncoderSelect.appendChild(opt);
+        });
+
+        if (compatible.some((e) => e.id === prevEnc)) {
+          renderEncoderSelect.value = prevEnc;
+        } else if (compatible.length > 0) {
+          // Prefer hardware H.264 if available for MP4/MOV/MKV, else first compatible
+          const hwPreferred = compatible.find((e) => e.hardware && e.family === "h264");
+          renderEncoderSelect.value = (hwPreferred || compatible[0]).id;
+        }
+
+        // Update chosen export path extension if user already picked one
+        if (chosenExportPath) {
+          chosenExportPath = chosenExportPath.replace(/\.[^.\\/]+$/, `.${fmt}`);
+          renderOutputPathInput.value = chosenExportPath;
+        }
+      }
+
+      renderFormatSelect.addEventListener("change", syncEncodersForSelectedFormat);
+
+      renderIncludeAudio.addEventListener("change", () => {
+        const enabled = renderIncludeAudio.checked;
+        renderAudioFields.style.opacity = enabled ? "1" : "0.4";
+        renderAudioBitrate.disabled = !enabled;
+        renderSampleRate.disabled = !enabled;
+      });
+
+      renderBrowseBtn.addEventListener("click", async () => {
+        const fmt = renderFormatSelect.value || "mp4";
+        const baseName = currentProjectPath
+          ? currentProjectPath.split(/[\\/]/).pop().replace(/\.rve$/i, "")
+          : `rendered-video-${Date.now()}`;
+        const res = await window.electronAPI.chooseExportPath({
+          format: fmt,
+          defaultName: `${baseName}.${fmt}`
+        });
+        if (!res.canceled && res.filePath) {
+          chosenExportPath = res.filePath;
+          renderOutputPathInput.value = chosenExportPath;
+        }
+      });
+
+      function setRenderModalMode(mode) {
+        const rendering = mode === "rendering";
+        renderSettingsView.classList.toggle("hidden", rendering);
+        renderProgressView.classList.toggle("hidden", !rendering);
+        renderCancelBtn.classList.toggle("hidden", rendering);
+        renderConfirmBtn.classList.toggle("hidden", rendering);
+        renderAbortBtn.classList.toggle("hidden", !rendering);
+      }
+
       renderBtn.addEventListener("click", async () => {
+        if (isRenderingNow) return;
         if (isPlaying) togglePlayback();
         if (editDecisionList.video.length === 0) {
           showStatus("No video timeline to render.", 2500);
           return;
         }
 
-        showRenderProgress("Preparing overlays & starting render...");
+        const estDuration = getTotalTimelineDuration();
+        renderSummaryLine.textContent =
+          `${editDecisionList.video.length} video clip${editDecisionList.video.length === 1 ? "" : "s"} • ` +
+          `${editDecisionList.overlays.length} overlay${editDecisionList.overlays.length === 1 ? "" : "s"} • ` +
+          `Est. ${formatTimecode(estDuration)}`;
+
+        chosenExportPath = "";
+        renderOutputPathInput.value = "";
+        setRenderModalMode("settings");
+        renderModal.classList.remove("hidden");
+
+        if (!renderCaps) {
+          renderConfirmBtn.disabled = true;
+          renderHwBadge.textContent = "Probing encoders...";
+          renderCaps = await window.electronAPI.getRenderCapabilities();
+
+          renderFormatSelect.innerHTML = "";
+          renderCaps.formats.forEach((f) => {
+            const opt = document.createElement("option");
+            opt.value = f.id;
+            opt.textContent = f.label;
+            renderFormatSelect.appendChild(opt);
+          });
+          syncEncodersForSelectedFormat();
+
+          if (renderCaps.hasHardware) {
+            renderHwBadge.textContent = "GPU Acceleration Ready";
+            renderHwBadge.className = "text-[10px] font-semibold px-2 py-0.5 rounded bg-cyan-900/60 text-cyan-300 border border-cyan-700";
+          } else {
+            renderHwBadge.textContent = "CPU Software Encoding";
+            renderHwBadge.className = "text-[10px] font-semibold px-2 py-0.5 rounded bg-gray-700 text-gray-300 border border-gray-600";
+          }
+          renderConfirmBtn.disabled = false;
+        }
+      });
+
+      renderCancelBtn.addEventListener("click", () => {
+        if (!isRenderingNow) renderModal.classList.add("hidden");
+      });
+
+      renderModal.addEventListener("click", (e) => {
+        if (e.target === renderModal && !isRenderingNow) {
+          renderModal.classList.add("hidden");
+        }
+      });
+
+      renderAbortBtn.addEventListener("click", async () => {
+        renderAbortBtn.disabled = true;
+        renderAbortBtn.textContent = "Cancelling...";
+        renderActiveStatus.textContent = "Stopping FFmpeg and cleaning up...";
+        await window.electronAPI.cancelRender();
+      });
+
+      renderConfirmBtn.addEventListener("click", async () => {
+        if (isRenderingNow) return;
+
+        const fmt = renderFormatSelect.value || "mp4";
+        if (!chosenExportPath) {
+          const baseName = currentProjectPath
+            ? currentProjectPath.split(/[\\/]/).pop().replace(/\.rve$/i, "")
+            : `rendered-video-${Date.now()}`;
+          const picked = await window.electronAPI.chooseExportPath({
+            format: fmt,
+            defaultName: `${baseName}.${fmt}`
+          });
+          if (picked.canceled || !picked.filePath) return;
+          chosenExportPath = picked.filePath;
+          renderOutputPathInput.value = chosenExportPath;
+        }
+
+        isRenderingNow = true;
+        setRenderModalMode("rendering");
+        renderAbortBtn.disabled = false;
+        renderAbortBtn.textContent = "Cancel Render";
+        renderActiveStatus.textContent = "Preparing overlays & starting encoder...";
+        renderActivePct.textContent = "0%";
+        renderActiveBar.style.width = "0%";
+        renderActiveTime.textContent = `00:00.00 / ${formatTimecode(getTotalTimelineDuration())}`;
+        renderActiveSpeed.textContent = "Speed: —";
+        renderActiveElapsed.textContent = "Elapsed: 00:00";
+
+        const startTs = Date.now();
+        clearInterval(renderElapsedInterval);
+        renderElapsedInterval = setInterval(() => {
+          const secs = Math.floor((Date.now() - startTs) / 1000);
+          const m = String(Math.floor(secs / 60)).padStart(2, "0");
+          const s = String(secs % 60).padStart(2, "0");
+          renderActiveElapsed.textContent = `Elapsed: ${m}:${s}`;
+        }, 500);
+
         if (removeProgressListener) removeProgressListener();
-        removeProgressListener = window.electronAPI.onRenderProgress(({ progress }) => {
-          progressBar.style.width = `${progress}%`;
-          progressBar.textContent = `${Math.floor(progress)}%`;
+        removeProgressListener = window.electronAPI.onRenderProgress(({ progress, currentSec, totalDuration, speed }) => {
+          const pct = Math.min(100, Math.max(0, Number(progress) || 0));
+          renderActiveStatus.textContent = pct >= 100 ? "Finalizing video file..." : "Encoding video...";
+          renderActivePct.textContent = `${Math.floor(pct)}%`;
+          renderActiveBar.style.width = `${pct}%`;
+          if (currentSec !== undefined && totalDuration !== undefined) {
+            renderActiveTime.textContent = `${formatTimecode(currentSec)} / ${formatTimecode(totalDuration)}`;
+          }
+          if (speed) renderActiveSpeed.textContent = `Speed: ${speed}`;
         });
 
         const sortedVideoClips = [...editDecisionList.video].sort((a, b) => a.timelineStart - b.timelineStart);
         const sortedAudioClips = [...editDecisionList.audio].sort((a, b) => a.timelineStart - b.timelineStart);
-
-        // Rasterize all text overlays into transparent PNGs for exact WYSIWYG FFmpeg compositing
         const preparedOverlays = [...editDecisionList.overlays]
           .sort((a, b) => a.timelineStart - b.timelineStart)
-          .map((ov) => {
-            if (ov.overlayType === "text") {
-              return { ...ov, renderedPngDataUrl: rasterizeTextOverlayToPng(ov) };
-            }
-            return { ...ov };
-          });
+          .map((ov) => (ov.overlayType === "text" ? { ...ov, renderedPngDataUrl: rasterizeTextOverlayToPng(ov) } : { ...ov }));
 
-        const sortedEDL = {
-          video: sortedVideoClips,
-          audio: sortedAudioClips,
-          overlays: preparedOverlays
+        const renderPayload = {
+          edl: {
+            video: sortedVideoClips,
+            audio: sortedAudioClips,
+            overlays: preparedOverlays
+          },
+          settings: {
+            format: fmt,
+            encoder: renderEncoderSelect.value,
+            resolution: renderResolutionSelect.value,
+            fps: Number(renderFpsSelect.value),
+            quality: renderQualitySelect.value,
+            speedPreset: renderSpeedSelect.value,
+            includeAudio: renderIncludeAudio.checked,
+            audioBitrate: renderAudioBitrate.value,
+            sampleRate: Number(renderSampleRate.value),
+            outputPath: chosenExportPath
+          }
         };
 
-        const result = await window.electronAPI.renderVideo(sortedEDL);
-        if (removeProgressListener) removeProgressListener();
+        const result = await window.electronAPI.renderVideo(renderPayload);
 
-        if (result.success) showStatus(`Render finished successfully!`, 4000);
-        else showStatus(`Render failed: ${result.message}`, 6000);
+        clearInterval(renderElapsedInterval);
+        if (removeProgressListener) removeProgressListener();
+        isRenderingNow = false;
+        renderModal.classList.add("hidden");
+
+        if (result.success) {
+          showStatus(`Render finished: ${result.filePath.split(/[\\/]/).pop()}`, 4500);
+        } else if (result.canceled) {
+          showStatus("Render cancelled.", 2500);
+        } else {
+          showStatus(`Render failed: ${result.message}`, 6500);
+        }
       });
 
       updateTimelineWidthAndRuler();
