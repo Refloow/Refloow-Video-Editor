@@ -17,6 +17,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
     saveProjectAs: (projectData) => ipcRenderer.invoke('project:saveAs', { projectData }),
     openProject: () => ipcRenderer.invoke('project:open'),
 
+    // Persistent User Library APIs
+    getUserLibrary: () => ipcRenderer.invoke('library:get'),
+    saveUserLibrary: (items) => ipcRenderer.invoke('library:save', items),
+
     // Settings, Autosave & Close Protection APIs
     getSettings: () => ipcRenderer.invoke('settings:get'),
     saveSettings: (patch) => ipcRenderer.invoke('settings:save', patch),
