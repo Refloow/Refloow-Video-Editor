@@ -17,6 +17,23 @@ contextBridge.exposeInMainWorld('electronAPI', {
     saveProjectAs: (projectData) => ipcRenderer.invoke('project:saveAs', { projectData }),
     openProject: () => ipcRenderer.invoke('project:open'),
 
+    // Settings, Autosave & Close Protection APIs
+    getSettings: () => ipcRenderer.invoke('settings:get'),
+    saveSettings: (patch) => ipcRenderer.invoke('settings:save', patch),
+    resetSettings: () => ipcRenderer.invoke('settings:reset'),
+    browseFolder: (title) => ipcRenderer.invoke('dialog:browseFolder', title),
+    showInFolder: (filePath) => ipcRenderer.send('shell:showInFolder', filePath),
+    writeAutosave: (projectData) => ipcRenderer.invoke('autosave:write', projectData),
+    checkAutosave: () => ipcRenderer.invoke('autosave:check'),
+    clearAutosave: () => ipcRenderer.invoke('autosave:clear'),
+    setProjectDirty: (dirty) => ipcRenderer.send('project:set-dirty', dirty),
+    confirmForceClose: () => ipcRenderer.send('window-force-close'),
+    onRequestSaveAndClose: (callback) => {
+        const handler = () => callback();
+        ipcRenderer.on('project:request-save-and-close', handler);
+        return () => ipcRenderer.removeListener('project:request-save-and-close', handler);
+    },
+
     minimize: () => ipcRenderer.send('window-minimize'),
     maximize: () => ipcRenderer.send('window-maximize'),
     close: () => ipcRenderer.send('window-close'),
