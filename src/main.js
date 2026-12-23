@@ -18,6 +18,9 @@ let ffmpegPath;
 let ffprobePath;
 let ffplayPath;
 let supportedXfadesCache = null;
+let renderCapabilitiesCache = null;
+let activeRenderProcess = null;
+let isRenderCancelled = false;
 
 function getSupportedXfades() {
     if (supportedXfadesCache) return Promise.resolve(supportedXfadesCache);
@@ -142,6 +145,11 @@ function createWindow() {
 
     mainWindow.on('closed', () => {
         mainWindow = null;
+        if (activeRenderProcess && !activeRenderProcess.killed) {
+            isRenderCancelled = true;
+            try { activeRenderProcess.kill(); } catch (_) { /* ignore */ }
+            activeRenderProcess = null;
+        }
         if (splashWindow && !splashWindow.isDestroyed()) {
             splashWindow.close();
             splashWindow = null;
@@ -340,16 +348,214 @@ ipcMain.handle('extract-waveform', async (_event, filePath) => {
 });
 
 // ==========================================
-// RENDER VIDEO (WITH TRANSITIONS, TEXT & IMAGE OVERLAYS)
+// RENDER CAPABILITIES PROBE (CPU + GPU ENCODERS)
 // ==========================================
-ipcMain.handle('render-video', async (_event, edl) => {
-    const { canceled, filePath } = await dialog.showSaveDialog({
-        title: 'Save Video',
-        defaultPath: `rendered-video-${Date.now()}.mp4`,
-        filters: [{ name: 'MP4 Video', extensions: ['mp4'] }]
+function getCompiledEncoders() {
+    return new Promise((resolve) => {
+        const proc = spawn(ffmpegPath, ['-hide_banner', '-encoders']);
+        let out = '';
+        proc.stdout.on('data', (d) => { out += d.toString(); });
+        proc.on('close', () => resolve(out));
+        proc.on('error', () => resolve(''));
     });
+}
 
-    if (canceled || !filePath) return { success: false, message: 'Render cancelled.' };
+function testHardwareEncoder(encoderName) {
+    return new Promise((resolve) => {
+        const proc = spawn(ffmpegPath, [
+            '-hide_banner', '-loglevel', 'error',
+            '-f', 'lavfi', '-i', 'color=c=black:s=256x256:d=0.1',
+            '-frames:v', '1',
+            '-pix_fmt', 'yuv420p',
+            '-c:v', encoderName,
+            '-f', 'null', '-'
+        ]);
+        const timer = setTimeout(() => {
+            try { proc.kill(); } catch (_) { /* ignore */ }
+            resolve(false);
+        }, 2500);
+        proc.on('close', (code) => {
+            clearTimeout(timer);
+            resolve(code === 0);
+        });
+        proc.on('error', () => {
+            clearTimeout(timer);
+            resolve(false);
+        });
+    });
+}
+
+async function detectRenderCapabilities() {
+    if (renderCapabilitiesCache) return renderCapabilitiesCache;
+
+    const raw = await getCompiledEncoders();
+    const hasEncoder = (name) => new RegExp(`\\s${name}\\s`).test(raw);
+
+    const hwCandidates = [
+        { id: 'h264_nvenc', label: 'H.264 (NVIDIA NVENC GPU)', family: 'h264', hardware: true, containers: ['mp4', 'mov', 'mkv'] },
+        { id: 'h264_amf', label: 'H.264 (AMD AMF GPU)', family: 'h264', hardware: true, containers: ['mp4', 'mov', 'mkv'] },
+        { id: 'h264_qsv', label: 'H.264 (Intel Quick Sync GPU)', family: 'h264', hardware: true, containers: ['mp4', 'mov', 'mkv'] },
+        { id: 'h264_videotoolbox', label: 'H.264 (Apple VideoToolbox)', family: 'h264', hardware: true, containers: ['mp4', 'mov', 'mkv'] },
+        { id: 'hevc_nvenc', label: 'H.265 / HEVC (NVIDIA NVENC GPU)', family: 'hevc', hardware: true, containers: ['mp4', 'mov', 'mkv'] },
+        { id: 'hevc_amf', label: 'H.265 / HEVC (AMD AMF GPU)', family: 'hevc', hardware: true, containers: ['mp4', 'mov', 'mkv'] },
+        { id: 'hevc_qsv', label: 'H.265 / HEVC (Intel Quick Sync GPU)', family: 'hevc', hardware: true, containers: ['mp4', 'mov', 'mkv'] },
+        { id: 'hevc_videotoolbox', label: 'H.265 / HEVC (Apple VideoToolbox)', family: 'hevc', hardware: true, containers: ['mp4', 'mov', 'mkv'] }
+    ];
+
+    const compiledHw = hwCandidates.filter((c) => hasEncoder(c.id));
+    const hwResults = await Promise.all(compiledHw.map(async (c) => ({ ...c, ok: await testHardwareEncoder(c.id) })));
+    const workingHw = hwResults.filter((c) => c.ok).map(({ ok, ...rest }) => rest);
+
+    const encoders = [];
+    if (hasEncoder('libx264')) {
+        encoders.push({ id: 'libx264', label: 'H.264 (CPU — Universal)', family: 'h264', hardware: false, containers: ['mp4', 'mov', 'mkv'] });
+    }
+    encoders.push(...workingHw.filter((e) => e.family === 'h264'));
+    if (hasEncoder('libx265')) {
+        encoders.push({ id: 'libx265', label: 'H.265 / HEVC (CPU — Smaller Files)', family: 'hevc', hardware: false, containers: ['mp4', 'mov', 'mkv'] });
+    }
+    encoders.push(...workingHw.filter((e) => e.family === 'hevc'));
+    if (hasEncoder('libvpx-vp9')) {
+        encoders.push({ id: 'libvpx-vp9', label: 'VP9 (CPU — WebM)', family: 'vp9', hardware: false, containers: ['webm', 'mkv'] });
+    }
+
+    // Fallback safety if ffmpeg -encoders output was unexpected
+    if (encoders.length === 0) {
+        encoders.push({ id: 'libx264', label: 'H.264 (CPU — Universal)', family: 'h264', hardware: false, containers: ['mp4', 'mov', 'mkv'] });
+    }
+
+    const formats = [
+        { id: 'mp4', label: 'MP4 (.mp4) — Recommended', ext: 'mp4' },
+        { id: 'mov', label: 'MOV (.mov) — QuickTime', ext: 'mov' },
+        { id: 'mkv', label: 'MKV (.mkv) — Matroska', ext: 'mkv' }
+    ];
+    if (hasEncoder('libvpx-vp9') && (hasEncoder('libopus') || hasEncoder('libvorbis'))) {
+        formats.push({ id: 'webm', label: 'WebM (.webm) — Web Video', ext: 'webm' });
+    }
+
+    renderCapabilitiesCache = {
+        encoders,
+        formats,
+        hasHardware: workingHw.length > 0,
+        audioCodecs: {
+            aac: hasEncoder('aac'),
+            libopus: hasEncoder('libopus'),
+            libvorbis: hasEncoder('libvorbis')
+        }
+    };
+    return renderCapabilitiesCache;
+}
+
+ipcMain.handle('render:capabilities', async () => {
+    return await detectRenderCapabilities();
+});
+
+ipcMain.handle('dialog:chooseExportPath', async (_event, options = {}) => {
+    const ext = (options.format || 'mp4').toLowerCase();
+    const filterNames = { mp4: 'MP4 Video', mov: 'QuickTime Movie', mkv: 'Matroska Video', webm: 'WebM Video' };
+    const defaultName = options.defaultName || `rendered-video-${Date.now()}.${ext}`;
+
+    const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
+        title: 'Choose Export Location',
+        defaultPath: defaultName,
+        filters: [{ name: filterNames[ext] || 'Video File', extensions: [ext] }]
+    });
+    return canceled ? { canceled: true } : { canceled: false, filePath };
+});
+
+ipcMain.handle('render:cancel', async () => {
+    if (!activeRenderProcess || activeRenderProcess.killed) {
+        return { success: false, message: 'No active render.' };
+    }
+    isRenderCancelled = true;
+    const proc = activeRenderProcess;
+    try {
+        if (proc.stdin && !proc.stdin.destroyed) {
+            proc.stdin.write('q\n');
+            proc.stdin.end();
+        }
+    } catch (_) { /* ignore */ }
+
+    setTimeout(() => {
+        if (proc && proc.exitCode === null && !proc.killed) {
+            try { proc.kill('SIGKILL'); } catch (_) { /* ignore */ }
+        }
+    }, 1500);
+
+    return { success: true };
+});
+
+function buildVideoCodecArgs(encoder, quality, speedPreset) {
+    const crfMap = { master: 16, high: 19, balanced: 22, web: 26, small: 30 };
+    const crf = crfMap[quality] ?? 22;
+
+    if (encoder === 'libx264') {
+        const presetMap = { ultrafast: 'ultrafast', fast: 'fast', medium: 'medium', slow: 'slow' };
+        return ['-c:v', 'libx264', '-preset', presetMap[speedPreset] || 'fast', '-crf', String(crf), '-pix_fmt', 'yuv420p'];
+    }
+    if (encoder === 'libx265') {
+        const presetMap = { ultrafast: 'ultrafast', fast: 'fast', medium: 'medium', slow: 'slow' };
+        return ['-c:v', 'libx265', '-preset', presetMap[speedPreset] || 'fast', '-crf', String(crf + 2), '-pix_fmt', 'yuv420p', '-tag:v', 'hvc1'];
+    }
+    if (encoder === 'h264_nvenc' || encoder === 'hevc_nvenc') {
+        const presetMap = { ultrafast: 'p1', fast: 'p3', medium: 'p5', slow: 'p7' };
+        const extra = encoder === 'hevc_nvenc' ? ['-tag:v', 'hvc1'] : [];
+        return ['-c:v', encoder, '-preset', presetMap[speedPreset] || 'p4', '-rc', 'vbr', '-cq', String(crf), '-b:v', '0', '-pix_fmt', 'yuv420p', ...extra];
+    }
+    if (encoder === 'h264_amf' || encoder === 'hevc_amf') {
+        const qualMap = { ultrafast: 'speed', fast: 'speed', medium: 'balanced', slow: 'quality' };
+        const extra = encoder === 'hevc_amf' ? ['-tag:v', 'hvc1'] : [];
+        return ['-c:v', encoder, '-quality', qualMap[speedPreset] || 'balanced', '-rc', 'cqp', '-qp_i', String(crf), '-qp_p', String(crf), ...extra];
+    }
+    if (encoder === 'h264_qsv' || encoder === 'hevc_qsv') {
+        const presetMap = { ultrafast: 'veryfast', fast: 'fast', medium: 'medium', slow: 'slow' };
+        const extra = encoder === 'hevc_qsv' ? ['-tag:v', 'hvc1'] : [];
+        return ['-c:v', encoder, '-preset', presetMap[speedPreset] || 'fast', '-global_quality', String(crf), ...extra];
+    }
+    if (encoder === 'h264_videotoolbox' || encoder === 'hevc_videotoolbox') {
+        const vtMap = { master: 85, high: 75, balanced: 65, web: 52, small: 40 };
+        const extra = encoder === 'hevc_videotoolbox' ? ['-tag:v', 'hvc1'] : [];
+        return ['-c:v', encoder, '-q:v', String(vtMap[quality] ?? 65), ...extra];
+    }
+    if (encoder === 'libvpx-vp9') {
+        const cpuUsedMap = { ultrafast: '5', fast: '4', medium: '2', slow: '1' };
+        return ['-c:v', 'libvpx-vp9', '-crf', String(crf + 6), '-b:v', '0', '-cpu-used', cpuUsedMap[speedPreset] || '4', '-row-mt', '1'];
+    }
+    return ['-c:v', 'libx264', '-preset', 'fast', '-crf', '22', '-pix_fmt', 'yuv420p'];
+}
+
+// ==========================================
+// RENDER VIDEO (WITH SETTINGS, TRANSITIONS, OVERLAYS & CANCEL)
+// ==========================================
+ipcMain.handle('render-video', async (_event, payload) => {
+    if (activeRenderProcess) {
+        return { success: false, message: 'A render is already in progress.' };
+    }
+
+    const edl = payload?.edl || payload || {};
+    const settings = payload?.settings || {};
+
+    const format = (settings.format || 'mp4').toLowerCase();
+    const encoder = settings.encoder || (format === 'webm' ? 'libvpx-vp9' : 'libx264');
+    const resolutionPreset = settings.resolution || 'source';
+    const targetFps = [24, 30, 60].includes(Number(settings.fps)) ? Number(settings.fps) : 30;
+    const quality = settings.quality || 'balanced';
+    const speedPreset = settings.speedPreset || 'fast';
+    const includeAudio = settings.includeAudio !== false;
+    const audioBitrate = settings.audioBitrate || '192k';
+    const effectiveSampleRate = format === 'webm' ? 48000 : (Number(settings.sampleRate) === 48000 ? 48000 : 44100);
+
+    let filePath = settings.outputPath;
+    if (!filePath) {
+        const filterNames = { mp4: 'MP4 Video', mov: 'QuickTime Movie', mkv: 'Matroska Video', webm: 'WebM Video' };
+        const { canceled, filePath: picked } = await dialog.showSaveDialog(mainWindow, {
+            title: 'Save Video',
+            defaultPath: `rendered-video-${Date.now()}.${format}`,
+            filters: [{ name: filterNames[format] || 'Video File', extensions: [format] }]
+        });
+        if (canceled || !picked) return { success: false, canceled: true, message: 'Render cancelled.' };
+        filePath = picked;
+    }
 
     const videoClips = edl.video || [];
     const audioClips = edl.audio || [];
@@ -367,7 +573,6 @@ ipcMain.handle('render-video', async (_event, edl) => {
     };
 
     try {
-        // Probe all unique video files for resolution & audio presence
         const uniqueVideoPaths = [...new Set(videoClips.map((c) => c.filePath))];
         const videoPropsMap = new Map();
         for (const vp of uniqueVideoPaths) {
@@ -376,11 +581,23 @@ ipcMain.handle('render-video', async (_event, edl) => {
         }
 
         const firstClipProps = videoPropsMap.get(videoClips[0].filePath);
-        // Ensure even dimensions for libx264 yuv420p
-        const targetWidth = Math.max(2, firstClipProps.width - (firstClipProps.width % 2));
-        const targetHeight = Math.max(2, firstClipProps.height - (firstClipProps.height % 2));
+        const resPresets = {
+            '2160p': [3840, 2160],
+            '1440p': [2560, 1440],
+            '1080p': [1920, 1080],
+            '720p': [1280, 720],
+            '480p': [854, 480],
+            'vertical_1080p': [1080, 1920]
+        };
 
-        // Write rasterized text overlay PNGs to temp files
+        let rawW = firstClipProps.width;
+        let rawH = firstClipProps.height;
+        if (resPresets[resolutionPreset]) {
+            [rawW, rawH] = resPresets[resolutionPreset];
+        }
+        const targetWidth = Math.max(2, rawW - (rawW % 2));
+        const targetHeight = Math.max(2, rawH - (rawH % 2));
+
         const resolvedOverlays = [];
         for (let i = 0; i < overlayClips.length; i++) {
             const ov = overlayClips[i];
@@ -395,7 +612,6 @@ ipcMain.handle('render-video', async (_event, edl) => {
             }
         }
 
-        // Build independent -i inputs per clip/overlay (prevents shared-stream memory bloat & 0xC0000005 crashes on splits)
         const inputs = [];
         let nextInputIndex = 0;
 
@@ -415,15 +631,17 @@ ipcMain.handle('render-video', async (_event, edl) => {
             return idx;
         });
 
-        const audioInputIndices = audioClips.map((clip) => {
-            const idx = nextInputIndex++;
-            inputs.push(
-                '-ss', clip.startOffset.toFixed(4),
-                '-t', (clip.duration + 0.25).toFixed(4),
-                '-i', clip.filePath
-            );
-            return idx;
-        });
+        const audioInputIndices = includeAudio
+            ? audioClips.map((clip) => {
+                const idx = nextInputIndex++;
+                inputs.push(
+                    '-ss', clip.startOffset.toFixed(4),
+                    '-t', (clip.duration + 0.25).toFixed(4),
+                    '-i', clip.filePath
+                );
+                return idx;
+            })
+            : [];
 
         const xfadeHelp = await getSupportedXfades();
         const resolveXfadeName = (type) => {
@@ -441,7 +659,6 @@ ipcMain.handle('render-video', async (_event, edl) => {
 
         let filterComplex = '';
 
-        // Prepare each video & embedded audio stream with locked fps, timebase, and sample format
         videoClips.forEach((clip, index) => {
             const inputIndex = videoInputIndices[index];
             const props = videoPropsMap.get(clip.filePath);
@@ -453,16 +670,17 @@ ipcMain.handle('render-video', async (_event, edl) => {
                 extraIntroFilter = `,fade=t=in:st=0:d=${introDur.toFixed(3)}`;
             }
 
-            filterComplex += `[${inputIndex}:v:0]fps=30,scale=${targetWidth}:${targetHeight}:force_original_aspect_ratio=decrease,pad=${targetWidth}:${targetHeight}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p,trim=0:${clip.duration.toFixed(4)},setpts=PTS-STARTPTS,settb=1/30000${extraIntroFilter}[v${index}];`;
+            filterComplex += `[${inputIndex}:v:0]fps=${targetFps},scale=${targetWidth}:${targetHeight}:force_original_aspect_ratio=decrease,pad=${targetWidth}:${targetHeight}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p,trim=0:${clip.duration.toFixed(4)},setpts=PTS-STARTPTS,settb=1/30000${extraIntroFilter}[v${index}];`;
 
-            if (props && props.hasAudio) {
-                filterComplex += `[${inputIndex}:a:0]aresample=44100,aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,apad,atrim=0:${clip.duration.toFixed(4)},asetpts=PTS-STARTPTS${volFilter}[a${index}];`;
-            } else {
-                filterComplex += `anullsrc=r=44100:cl=stereo,aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,atrim=0:${clip.duration.toFixed(4)},asetpts=PTS-STARTPTS[a${index}];`;
+            if (includeAudio) {
+                if (props && props.hasAudio) {
+                    filterComplex += `[${inputIndex}:a:0]aresample=${effectiveSampleRate},aformat=sample_fmts=fltp:sample_rates=${effectiveSampleRate}:channel_layouts=stereo,apad,atrim=0:${clip.duration.toFixed(4)},asetpts=PTS-STARTPTS${volFilter}[a${index}];`;
+                } else {
+                    filterComplex += `anullsrc=r=${effectiveSampleRate}:cl=stereo,aformat=sample_fmts=fltp:sample_rates=${effectiveSampleRate}:channel_layouts=stereo,atrim=0:${clip.duration.toFixed(4)},asetpts=PTS-STARTPTS[a${index}];`;
+                }
             }
         });
 
-        // Chain video clips using xfade (if transitionIn is applied) or concat
         let curV = 'v0';
         let curA = 'a0';
         let accumDuration = videoClips[0].duration;
@@ -478,16 +696,20 @@ ipcMain.handle('render-video', async (_event, edl) => {
                 const xfType = resolveXfadeName(trans.type);
                 const offset = Math.max(0, accumDuration - tDur);
                 filterComplex += `[${curV}][v${i}]xfade=transition=${xfType}:duration=${tDur.toFixed(4)}:offset=${offset.toFixed(4)},settb=1/30000[vx${i}];`;
-                filterComplex += `[${curA}][a${i}]acrossfade=d=${tDur.toFixed(4)}:c1=tri:c2=tri[ax${i}];`;
+                if (includeAudio) {
+                    filterComplex += `[${curA}][a${i}]acrossfade=d=${tDur.toFixed(4)}:c1=tri:c2=tri[ax${i}];`;
+                    curA = `ax${i}`;
+                }
                 curV = `vx${i}`;
-                curA = `ax${i}`;
                 transitionShifts.push({ timelineTime: clip.timelineStart, shiftDur: tDur });
                 accumDuration = accumDuration + clip.duration - tDur;
             } else {
                 filterComplex += `[${curV}][v${i}]concat=n=2:v=1:a=0,settb=1/30000,format=yuv420p[vc${i}];`;
-                filterComplex += `[${curA}][a${i}]concat=n=2:v=0:a=1[ac${i}];`;
+                if (includeAudio) {
+                    filterComplex += `[${curA}][a${i}]concat=n=2:v=0:a=1[ac${i}];`;
+                    curA = `ac${i}`;
+                }
                 curV = `vc${i}`;
-                curA = `ac${i}`;
                 accumDuration += clip.duration;
             }
         }
@@ -502,7 +724,6 @@ ipcMain.handle('render-video', async (_event, edl) => {
             return Math.max(0, t - shift);
         };
 
-        // Composite Text & Image Overlays with even dimensions and matching timebase
         resolvedOverlays.forEach((ov, idx) => {
             const inputIndex = overlayInputIndices[idx];
             const wPx = Math.max(2, Math.round((ov.width || 0.2) * targetWidth) & ~1);
@@ -518,25 +739,35 @@ ipcMain.handle('render-video', async (_event, edl) => {
             curV = `v_ov${idx}`;
         });
 
-        filterComplex += `[${curV}]format=yuv420p[outv];`;
+        filterComplex += `[${curV}]format=yuv420p[outv]`;
 
-        // Mix separate Audio Clips
-        if (audioClips.length > 0) {
-            let amixInputs = `[${curA}]`;
-            audioClips.forEach((clip, index) => {
-                const inputIndex = audioInputIndices[index];
-                const mappedStart = mapTimelineToOutputTime(clip.timelineStart);
-                const delayMs = Math.round(mappedStart * 1000);
-                const volFilter = clip.isMuted ? ',volume=0' : '';
+        if (includeAudio) {
+            filterComplex += ';';
+            if (audioClips.length > 0) {
+                let amixInputs = `[${curA}]`;
+                audioClips.forEach((clip, index) => {
+                    const inputIndex = audioInputIndices[index];
+                    const mappedStart = mapTimelineToOutputTime(clip.timelineStart);
+                    const delayMs = Math.round(mappedStart * 1000);
+                    const volFilter = clip.isMuted ? ',volume=0' : '';
 
-                filterComplex += `[${inputIndex}:a:0]aresample=44100,aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,atrim=0:${clip.duration.toFixed(4)},asetpts=PTS-STARTPTS${volFilter},adelay=${delayMs}|${delayMs}[aud${index}];`;
-                amixInputs += `[aud${index}]`;
-            });
-
-            filterComplex += `${amixInputs}amix=inputs=${1 + audioClips.length}:duration=first:dropout_transition=2:normalize=0[outa]`;
-        } else {
-            filterComplex += `[${curA}]anull[outa]`;
+                    filterComplex += `[${inputIndex}:a:0]aresample=${effectiveSampleRate},aformat=sample_fmts=fltp:sample_rates=${effectiveSampleRate}:channel_layouts=stereo,atrim=0:${clip.duration.toFixed(4)},asetpts=PTS-STARTPTS${volFilter},adelay=${delayMs}|${delayMs}[aud${index}];`;
+                    amixInputs += `[aud${index}]`;
+                });
+                filterComplex += `${amixInputs}amix=inputs=${1 + audioClips.length}:duration=first:dropout_transition=2:normalize=0[outa]`;
+            } else {
+                filterComplex += `[${curA}]anull[outa]`;
+            }
         }
+
+        const caps = await detectRenderCapabilities();
+        const videoCodecArgs = buildVideoCodecArgs(encoder, quality, speedPreset);
+        const audioCodecArgs = includeAudio
+            ? (format === 'webm'
+                ? ['-map', '[outa]', '-c:a', caps.audioCodecs.libopus ? 'libopus' : 'libvorbis', '-b:a', audioBitrate]
+                : ['-map', '[outa]', '-c:a', 'aac', '-b:a', audioBitrate])
+            : ['-an'];
+        const containerArgs = (format === 'mp4' || format === 'mov') ? ['-movflags', '+faststart'] : [];
 
         const args = [
             '-progress', 'pipe:1',
@@ -544,28 +775,42 @@ ipcMain.handle('render-video', async (_event, edl) => {
             '-filter_threads', '1',
             '-filter_complex', filterComplex,
             '-map', '[outv]',
-            '-map', '[outa]',
-            '-c:v', 'libx264',
-            '-preset', 'fast',
-            '-crf', '22',
-            '-c:a', 'aac',
-            '-b:a', '192k',
+            ...videoCodecArgs,
+            ...audioCodecArgs,
+            ...containerArgs,
             '-max_muxing_queue_size', '1024',
             '-y',
             filePath
         ];
 
+        isRenderCancelled = false;
+
         return await new Promise((resolve) => {
             const ffmpegProcess = spawn(ffmpegPath, args);
-            const sendProgress = (progress) => mainWindow.webContents.send('render-progress', { progress });
+            activeRenderProcess = ffmpegProcess;
+
+            let latestSpeed = '';
+            const sendProgress = (payloadObj) => {
+                if (mainWindow && !mainWindow.isDestroyed()) {
+                    mainWindow.webContents.send('render-progress', payloadObj);
+                }
+            };
 
             ffmpegProcess.stdout.on('data', (data) => {
                 const output = data.toString();
+                const speedMatch = output.match(/speed=\s*([^\s]+)/);
+                if (speedMatch) latestSpeed = speedMatch[1];
+
                 const timeMatch = output.match(/out_time_ms=(\d+)/);
                 if (timeMatch) {
-                    const currentTimeMs = parseInt(timeMatch[1], 10) / 1000000;
-                    const progress = Math.min(100, (currentTimeMs / totalDuration) * 100);
-                    sendProgress(progress.toFixed(2));
+                    const currentSec = parseInt(timeMatch[1], 10) / 1000000;
+                    const progress = Math.min(100, (currentSec / totalDuration) * 100);
+                    sendProgress({
+                        progress: progress.toFixed(2),
+                        currentSec,
+                        totalDuration,
+                        speed: latestSpeed
+                    });
                 }
             });
 
@@ -573,9 +818,18 @@ ipcMain.handle('render-video', async (_event, edl) => {
             ffmpegProcess.stderr.on('data', (data) => { stderr += data.toString(); });
 
             ffmpegProcess.on('close', (code) => {
+                activeRenderProcess = null;
                 cleanupTempFiles();
+
+                if (isRenderCancelled) {
+                    isRenderCancelled = false;
+                    try { if (fs.existsSync(filePath)) fs.unlinkSync(filePath); } catch (_) { /* ignore */ }
+                    resolve({ success: false, canceled: true, message: 'Render cancelled.' });
+                    return;
+                }
+
                 if (code === 0) {
-                    sendProgress(100);
+                    sendProgress({ progress: 100, currentSec: totalDuration, totalDuration, speed: latestSpeed });
                     resolve({ success: true, filePath });
                 } else {
                     const meaningfulErrors = stderr
@@ -592,11 +846,13 @@ ipcMain.handle('render-video', async (_event, edl) => {
             });
 
             ffmpegProcess.on('error', (err) => {
+                activeRenderProcess = null;
                 cleanupTempFiles();
                 resolve({ success: false, message: `Failed to start FFmpeg. Error: ${err.message}` });
             });
         });
     } catch (error) {
+        activeRenderProcess = null;
         cleanupTempFiles();
         console.error('Render setup error:', error);
         return { success: false, message: `Render error: ${error.message}` };
