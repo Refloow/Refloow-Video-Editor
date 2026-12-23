@@ -2,8 +2,9 @@
 Refloow Video Editor Official GitHub Repository
 </h1>
 <p align="center">
-<img width="149" height="175" alt="Refloow-Video-Editor" src="https://github.com/user-attachments/assets/4d54f1ea-e9f9-414a-9fca-5174e42c8300" />
+<img width="150" height="150" alt="Refloow-Video-Editor" src="https://github.com/user-attachments/assets/34a2bfd2-2d91-411d-ad7c-ad6b11c69197" />
 </p>
+
 
 **Refloow Video Editor** is built on a simple idea: editing videos on your desktop should be fast, private, and straightforward.
 
