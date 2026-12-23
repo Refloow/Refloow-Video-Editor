@@ -266,3 +266,7 @@ This version is available for individuals, students, content creators, and anyon
     # Linux (AppImage)
     npm run package:linux
     ```
+
+## Photo edit credit
+
+Photo by <a href="https://unsplash.com/@ev25?utm_source=unsplash&amp;utm_medium=referral&amp;utm_content=creditCopyText">Evgeny Tchebotarev</a> on <a href="https://unsplash.com/photos/black-audi-r8-parked-beside-road-aiwuLjLPFnU?utm_source=unsplash&amp;utm_medium=referral&amp;utm_content=creditCopyText">Unsplash</a>
