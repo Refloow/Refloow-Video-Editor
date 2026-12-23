@@ -249,11 +249,196 @@
     </div>
   </header>
 
-  <div id="settingsModal" class="hidden fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 no-drag">
-    <div class="bg-gray-800 p-6 rounded-lg shadow-xl min-w-[300px] border border-gray-700">
-      <h2 class="text-xl mb-4 font-bold">Settings</h2>
-      <p class="text-gray-400 mb-6 text-sm">Application preferences go here.</p>
-      <button id="closeSettingsBtn" class="bg-gray-600 hover:bg-gray-500 py-1 px-4 rounded text-sm font-bold">Close</button>
+  <!-- Application Settings Modal -->
+  <div id="settingsModal" class="hidden fixed inset-0 bg-black/70 flex items-center justify-center z-50 no-drag p-4">
+    <div class="bg-gray-900 border border-gray-700 rounded-xl shadow-2xl w-full max-w-[600px] overflow-hidden flex flex-col max-h-[88vh]">
+      <!-- Header -->
+      <div class="bg-gray-800 px-5 py-3.5 border-b border-gray-700 flex items-center justify-between shrink-0">
+        <div>
+          <h2 class="text-base font-bold text-white">Application Settings</h2>
+          <p class="text-[11px] text-gray-400">Preferences are saved automatically for future sessions.</p>
+        </div>
+        <button id="closeSettingsXBtn" class="text-gray-400 hover:text-white text-sm px-2 py-1 rounded hover:bg-gray-700 transition-colors">&#10005;</button>
+      </div>
+
+      <!-- Tabs Bar -->
+      <div class="bg-gray-950/70 border-b border-gray-700 px-4 flex space-x-1 shrink-0">
+        <button class="settings-tab-btn px-3 py-2.5 text-xs font-semibold text-blue-400 border-b-2 border-blue-500" data-stab="general">Project &amp; Layout</button>
+        <button class="settings-tab-btn px-3 py-2.5 text-xs font-semibold text-gray-400 hover:text-gray-200 border-b-2 border-transparent" data-stab="timeline">Timeline &amp; Performance</button>
+        <button class="settings-tab-btn px-3 py-2.5 text-xs font-semibold text-gray-400 hover:text-gray-200 border-b-2 border-transparent" data-stab="export">Export Defaults</button>
+        <button class="settings-tab-btn px-3 py-2.5 text-xs font-semibold text-gray-400 hover:text-gray-200 border-b-2 border-transparent" data-stab="shortcuts">Shortcuts</button>
+      </div>
+
+      <!-- Tab Panels -->
+      <div class="p-5 overflow-y-auto flex-1 text-xs space-y-4">
+        <!-- TAB 1: Project & Layout -->
+        <div id="stab-general" class="space-y-4">
+          <div class="bg-gray-800/60 border border-gray-700/80 rounded-lg p-3.5 space-y-3">
+            <div class="text-[10px] font-bold text-blue-400 uppercase tracking-wider">Autosave &amp; Crash Recovery</div>
+            <div class="flex items-center justify-between gap-4">
+              <div>
+                <div class="font-semibold text-gray-200">Autosave Interval</div>
+                <div class="text-[11px] text-gray-400">Saves a background recovery snapshot while editing so you can recover after a crash.</div>
+              </div>
+              <select id="set-autosave-interval" class="bg-gray-900 border border-gray-700 rounded px-2.5 py-1.5 text-white outline-none focus:border-blue-500 shrink-0">
+                <option value="0">Off</option>
+                <option value="2">Every 2 min</option>
+                <option value="5">Every 5 min</option>
+                <option value="10">Every 10 min</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="bg-gray-800/60 border border-gray-700/80 rounded-lg p-3.5 space-y-2.5">
+            <div class="text-[10px] font-bold text-blue-400 uppercase tracking-wider">Default Export Folder</div>
+            <p class="text-[11px] text-gray-400">Choose where the Export Video save dialog opens by default.</p>
+            <div class="flex gap-2">
+              <input id="set-default-export-dir" type="text" readonly placeholder="System Default (Last Used)" class="flex-1 bg-gray-900 border border-gray-700 rounded px-2.5 py-1.5 text-gray-200 outline-none" />
+              <button id="set-browse-export-dir" class="bg-gray-700 hover:bg-gray-600 border border-gray-600 px-3 py-1.5 rounded font-semibold">Browse...</button>
+              <button id="set-clear-export-dir" class="bg-gray-800 hover:bg-gray-700 border border-gray-600 px-2.5 py-1.5 rounded text-gray-300" title="Clear default folder">Clear</button>
+            </div>
+          </div>
+
+          <div class="bg-gray-800/60 border border-gray-700/80 rounded-lg p-3.5 flex items-center justify-between gap-4">
+            <div>
+              <div class="font-semibold text-gray-200">Workspace Panel Layout</div>
+              <div class="text-[11px] text-gray-400">Restore Media Pool, Video Preview, and Timeline panels to their default positions and sizes.</div>
+            </div>
+            <button id="set-reset-layout-btn" class="bg-gray-700 hover:bg-gray-600 border border-gray-600 px-3 py-1.5 rounded font-semibold shrink-0">Reset Layout</button>
+          </div>
+        </div>
+
+        <!-- TAB 2: Timeline & Performance -->
+        <div id="stab-timeline" class="hidden space-y-4">
+          <div class="bg-gray-800/60 border border-gray-700/80 rounded-lg p-3.5 space-y-3">
+            <div class="text-[10px] font-bold text-purple-400 uppercase tracking-wider">Default Durations (Seconds)</div>
+            <div class="grid grid-cols-3 gap-3">
+              <div>
+                <label class="block text-gray-300 mb-1">Text Overlay</label>
+                <input id="set-def-text-dur" type="number" min="0.5" max="60" step="0.5" class="w-full bg-gray-900 border border-gray-700 rounded px-2 py-1.5 text-white outline-none focus:border-purple-500" />
+              </div>
+              <div>
+                <label class="block text-gray-300 mb-1">Image Overlay</label>
+                <input id="set-def-image-dur" type="number" min="0.5" max="60" step="0.5" class="w-full bg-gray-900 border border-gray-700 rounded px-2 py-1.5 text-white outline-none focus:border-purple-500" />
+              </div>
+              <div>
+                <label class="block text-gray-300 mb-1">Transition</label>
+                <input id="set-def-trans-dur" type="number" min="0.2" max="2.5" step="0.05" class="w-full bg-gray-900 border border-gray-700 rounded px-2 py-1.5 text-white outline-none focus:border-purple-500" />
+              </div>
+            </div>
+          </div>
+
+          <div class="bg-gray-800/60 border border-gray-700/80 rounded-lg p-3.5 space-y-3">
+            <div class="text-[10px] font-bold text-blue-400 uppercase tracking-wider">Snapping &amp; Stepping</div>
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-gray-300 mb-1">Snap Strength</label>
+                <select id="set-snap-strength" class="w-full bg-gray-900 border border-gray-700 rounded px-2 py-1.5 text-white outline-none focus:border-blue-500">
+                  <option value="6">Subtle (6 px)</option>
+                  <option value="10">Normal (10 px)</option>
+                  <option value="18">Strong (18 px)</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-gray-300 mb-1">Frame Step Rate (Arrows / Nudging)</label>
+                <select id="set-frame-step-fps" class="w-full bg-gray-900 border border-gray-700 rounded px-2 py-1.5 text-white outline-none focus:border-blue-500">
+                  <option value="24">24 fps</option>
+                  <option value="30">30 fps</option>
+                  <option value="60">60 fps</option>
+                </select>
+              </div>
+            </div>
+            <label class="flex items-center gap-2 text-gray-200 cursor-pointer pt-1">
+              <input id="set-def-snap" type="checkbox" class="accent-blue-500 rounded" />
+              <span>Enable magnetic snapping by default on launch</span>
+            </label>
+          </div>
+
+          <div class="bg-gray-800/60 border border-gray-700/80 rounded-lg p-3.5 space-y-2.5">
+            <div class="text-[10px] font-bold text-amber-400 uppercase tracking-wider">Timeline Performance</div>
+            <label class="flex items-center justify-between cursor-pointer">
+              <div>
+                <div class="font-semibold text-gray-200">Video Filmstrip Thumbnails</div>
+                <div class="text-[11px] text-gray-400">Turn off for faster imports and lower memory usage on long 4K clips.</div>
+              </div>
+              <input id="set-enable-thumbs" type="checkbox" class="accent-amber-500 w-4 h-4 rounded" />
+            </label>
+            <div class="border-t border-gray-700/70 my-1"></div>
+            <label class="flex items-center justify-between cursor-pointer">
+              <div>
+                <div class="font-semibold text-gray-200">Audio Waveforms</div>
+                <div class="text-[11px] text-gray-400">Render audio peak bars inside video and audio clips on the timeline.</div>
+              </div>
+              <input id="set-enable-waveforms" type="checkbox" class="accent-amber-500 w-4 h-4 rounded" />
+            </label>
+          </div>
+        </div>
+
+        <!-- TAB 3: Export Defaults -->
+        <div id="stab-export" class="hidden space-y-4">
+          <div class="bg-gray-800/60 border border-gray-700/80 rounded-lg p-3.5 space-y-3">
+            <div class="text-[10px] font-bold text-green-400 uppercase tracking-wider">Export Preferences</div>
+            <label class="flex items-center justify-between cursor-pointer">
+              <div>
+                <div class="font-semibold text-gray-200">Remember Last Render Settings</div>
+                <div class="text-[11px] text-gray-400">Automatically pre-fill your last used format, encoder, resolution, FPS, and quality.</div>
+              </div>
+              <input id="set-remember-render" type="checkbox" class="accent-green-500 w-4 h-4 rounded" />
+            </label>
+            <div class="border-t border-gray-700/70 my-1"></div>
+            <label class="flex items-center justify-between cursor-pointer">
+              <div>
+                <div class="font-semibold text-gray-200">Open Output Folder After Render Completes</div>
+                <div class="text-[11px] text-gray-400">Automatically highlight the exported video in File Explorer / Finder when done.</div>
+              </div>
+              <input id="set-open-folder-render" type="checkbox" class="accent-green-500 w-4 h-4 rounded" />
+            </label>
+          </div>
+        </div>
+
+        <!-- TAB 4: Keyboard Shortcuts -->
+        <div id="stab-shortcuts" class="hidden">
+          <div class="bg-gray-800/60 border border-gray-700/80 rounded-lg overflow-hidden">
+            <table class="w-full text-left border-collapse text-xs">
+              <tbody class="divide-y divide-gray-700/70">
+                <tr><td class="px-3.5 py-2 text-gray-300">Play / Pause</td><td class="px-3.5 py-2 text-right font-mono text-blue-300">Space</td></tr>
+                <tr><td class="px-3.5 py-2 text-gray-300">Split Clip at Playhead</td><td class="px-3.5 py-2 text-right font-mono text-blue-300">S</td></tr>
+                <tr><td class="px-3.5 py-2 text-gray-300">Toggle Scissors (Razor) Tool</td><td class="px-3.5 py-2 text-right font-mono text-blue-300">C</td></tr>
+                <tr><td class="px-3.5 py-2 text-gray-300">Delete Selected Clip / Overlay</td><td class="px-3.5 py-2 text-right font-mono text-blue-300">Delete / Backspace</td></tr>
+                <tr><td class="px-3.5 py-2 text-gray-300">Step Playhead 1 Frame (Shift = 1 sec)</td><td class="px-3.5 py-2 text-right font-mono text-blue-300">← / →</td></tr>
+                <tr><td class="px-3.5 py-2 text-gray-300">Nudge Selected Clip 1 Frame</td><td class="px-3.5 py-2 text-right font-mono text-blue-300">[ / ]</td></tr>
+                <tr><td class="px-3.5 py-2 text-gray-300">Zoom Timeline In / Out</td><td class="px-3.5 py-2 text-right font-mono text-blue-300">Ctrl + Scroll</td></tr>
+                <tr><td class="px-3.5 py-2 text-gray-300">Temporarily Bypass Snapping</td><td class="px-3.5 py-2 text-right font-mono text-blue-300">Hold Alt</td></tr>
+                <tr><td class="px-3.5 py-2 text-gray-300">Save / Save As Project</td><td class="px-3.5 py-2 text-right font-mono text-blue-300">Ctrl+S / Ctrl+Shift+S</td></tr>
+                <tr><td class="px-3.5 py-2 text-gray-300">Open Project</td><td class="px-3.5 py-2 text-right font-mono text-blue-300">Ctrl+O</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- Footer -->
+      <div class="bg-gray-800 px-5 py-3 border-t border-gray-700 flex items-center justify-between shrink-0">
+        <button id="resetSettingsDefaultsBtn" class="text-xs text-gray-400 hover:text-red-400 transition-colors">Reset All to Defaults</button>
+        <div class="flex gap-2">
+          <button id="closeSettingsBtn" class="bg-gray-700 hover:bg-gray-600 py-1.5 px-4 rounded text-xs font-bold text-gray-200 transition-colors">Cancel</button>
+          <button id="saveSettingsBtn" class="bg-blue-600 hover:bg-blue-500 py-1.5 px-5 rounded text-xs font-bold text-white transition-colors">Save Settings</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Crash Recovery Modal -->
+  <div id="recoveryModal" class="hidden fixed inset-0 bg-black/75 flex items-center justify-center z-50 no-drag p-4">
+    <div class="bg-gray-900 border border-blue-600/60 rounded-xl shadow-2xl max-w-[420px] w-full p-5 space-y-4">
+      <div>
+        <h2 class="text-base font-bold text-white">Recover Unsaved Session?</h2>
+        <p id="recoveryModalMsg" class="text-xs text-gray-300 mt-1.5 leading-relaxed"></p>
+      </div>
+      <div class="flex justify-end gap-2">
+        <button id="discardRecoveryBtn" class="bg-gray-700 hover:bg-gray-600 text-gray-200 text-xs font-bold py-1.5 px-4 rounded-lg transition-colors">Discard</button>
+        <button id="restoreRecoveryBtn" class="bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold py-1.5 px-4 rounded-lg transition-colors">Restore Session</button>
+      </div>
     </div>
   </div>
 
@@ -819,11 +1004,28 @@
       let currentProjectPath = null;
       let isProjectDirty = false;
 
+      let appSettings = {
+        autosaveIntervalMin: 5,
+        defaultExportDir: "",
+        defaultTextDuration: 4,
+        defaultImageDuration: 4,
+        defaultTransitionDuration: 0.75,
+        defaultSnapEnabled: true,
+        snapThresholdPx: 10,
+        enableThumbnails: true,
+        enableWaveforms: true,
+        frameStepFps: 30,
+        rememberRenderSettings: true,
+        openFolderAfterRender: false,
+        lastRenderSettings: null
+      };
+      let autosaveTimer = null;
+
       let isScissorsActive = false;
       let isSnapEnabled = true;
-      const SNAP_THRESHOLD_PX = 10;
+      let SNAP_THRESHOLD_PX = 10;
       const MIN_CLIP_DURATION = 0.08;
-      const FRAME_STEP = 1 / 30;
+      let FRAME_STEP = 1 / 30;
 
       let pixelsPerSecond = 50;
       let activeClip = null;
@@ -941,6 +1143,7 @@
         isProjectDirty = dirty;
         const baseName = currentProjectPath ? currentProjectPath.split(/[\\/]/).pop() : "Untitled Project";
         projectNameIndicator.textContent = `${baseName}${isProjectDirty ? " *" : ""}`;
+        window.electronAPI.setProjectDirty(Boolean(dirty));
       }
 
       // ==========================================
@@ -1617,17 +1820,29 @@
       }
 
       function generateMediaVisuals(file) {
-        if (file.isImage || mediaVisualCache.has(file.id)) return;
-        const entry = { peaks: createFallbackPeaks(file.name), thumbnails: [] };
-        mediaVisualCache.set(file.id, entry);
+        if (file.isImage) return;
+        let entry = mediaVisualCache.get(file.id);
+        if (!entry) {
+          entry = { peaks: createFallbackPeaks(file.name), thumbnails: [], extractedPeaks: false, extractedThumbs: false };
+          mediaVisualCache.set(file.id, entry);
+        }
+
+        const needPeaks = appSettings.enableWaveforms && !entry.extractedPeaks;
+        const needThumbs = appSettings.enableThumbnails && !file.isAudio && !entry.extractedThumbs;
+        if (!needPeaks && !needThumbs) return;
+
+        if (needPeaks) entry.extractedPeaks = true;
+        if (needThumbs) entry.extractedThumbs = true;
 
         visualQueue = visualQueue.then(async () => {
-          const peaks = await extractAudioPeaksSafe(file.path);
-          if (peaks) {
-            entry.peaks = peaks;
-            refreshClipsForMedia(file.id);
+          if (needPeaks) {
+            const peaks = await extractAudioPeaksSafe(file.path);
+            if (peaks) {
+              entry.peaks = peaks;
+              refreshClipsForMedia(file.id);
+            }
           }
-          if (!file.isAudio && !file.isImage) {
+          if (needThumbs) {
             const thumbs = await extractVideoFilmstripSafe(file.path, file.id);
             entry.thumbnails = thumbs;
             refreshClipsForMedia(file.id);
@@ -1668,7 +1883,7 @@
         const cache = mediaVisualCache.get(clipData.mediaId);
         const origDur = Math.max(0.01, clipData.originalDuration || clipData.duration);
 
-        if (!clipData.isAudio && cache && cache.thumbnails && cache.thumbnails.length > 0) {
+        if (appSettings.enableThumbnails && !clipData.isAudio && cache && cache.thumbnails && cache.thumbnails.length > 0) {
           const tileHeight = 30;
           const tileWidth = 54;
           const numTiles = Math.ceil(cssWidth / tileWidth);
@@ -1691,7 +1906,7 @@
           ctx.fillRect(0, tileHeight, cssWidth, cssHeight - tileHeight);
         }
 
-        if (cache && cache.peaks) {
+        if (appSettings.enableWaveforms && cache && cache.peaks) {
           const peaks = cache.peaks;
           const totalPeaks = peaks.length;
           const barStep = 2;
@@ -2391,7 +2606,8 @@
             return;
           }
           const clip = target.clipData;
-          const defaultDur = Math.min(0.75, Math.max(0.2, clip.duration / 2));
+          const prefTransDur = Math.max(0.2, Math.min(2.5, Number(appSettings.defaultTransitionDuration) || 0.75));
+          const defaultDur = Math.min(prefTransDur, Math.max(0.2, clip.duration / 2));
           clip.transitionIn = {
             type: draggedTransitionPreset.type,
             name: draggedTransitionPreset.name,
@@ -2459,7 +2675,7 @@
       // ADDING OVERLAYS (TEXT & IMAGES) TO TIMELINE
       // ==========================================
       function addTextOverlayToTimeline(presetDefaults, track, rawStart, altKey = false) {
-        const dur = presetDefaults.duration || 4;
+        const dur = Math.max(0.5, Number(appSettings.defaultTextDuration) || presetDefaults.duration || 4);
         const { start: snappedStart } = snapClipPosition(rawStart, dur, null, altKey);
         const finalStart = resolveTrackCollision(snappedStart, dur, track.id, null);
 
@@ -2512,7 +2728,7 @@
             widthFrac = (heightFrac * naturalAspect) / stageAspect;
           }
 
-          const dur = mediaFile.duration || 4;
+          const dur = Math.max(0.5, Number(appSettings.defaultImageDuration) || mediaFile.duration || 4);
           const { start: snappedStart } = snapClipPosition(rawStart, dur, null, altKey);
           const finalStart = resolveTrackCollision(snappedStart, dur, track.id, null);
 
@@ -2999,13 +3215,16 @@
           ? await window.electronAPI.saveProjectAs(payload)
           : await window.electronAPI.saveProject(payload, currentProjectPath);
 
-        if (res.canceled) return;
+        if (res.canceled) return false;
         if (res.success) {
           currentProjectPath = res.filePath;
           markProjectDirty(false);
+          window.electronAPI.clearAutosave();
           showStatus(`Project saved: ${res.filePath.split(/[\\/]/).pop()}`, 2500);
+          return true;
         } else {
           showStatus(`Save failed: ${res.message}`, 4000);
+          return false;
         }
       }
 
@@ -3060,37 +3279,26 @@
         updateTimelineWidthAndRuler();
       }
 
-      async function openProject() {
-        const res = await window.electronAPI.openProject();
-        if (res.canceled) return;
-        if (!res.success) {
-          showStatus(res.message || "Could not open project.", 4000);
-          return;
-        }
-
-        const data = res.projectData;
+      function restoreProjectData(data, projectPath, missingFiles = [], isRecovery = false) {
         clearWorkspace();
 
-        currentProjectPath = res.filePath;
+        currentProjectPath = projectPath || null;
         pixelsPerSecond = data.pixelsPerSecond || 50;
-        isSnapEnabled = data.isSnapEnabled !== undefined ? data.isSnapEnabled : true;
+        isSnapEnabled = data.isSnapEnabled !== undefined ? data.isSnapEnabled : appSettings.defaultSnapEnabled;
         snapToggleBtn.classList.toggle("bg-blue-600", isSnapEnabled);
         snapToggleBtn.classList.toggle("bg-gray-700", !isSnapEnabled);
 
-        // Recreate extra tracks if saved project had more than 1
         const tc = data.trackCounts || { overlay: 1, video: 1, audio: 1 };
         for (let i = 2; i <= (tc.overlay || 1); i++) { overlayTrackCount = i; createOverlayTrackDOM(i); }
         for (let i = 2; i <= (tc.video || 1); i++) { videoTrackCount = i; createVideoTrackDOM(i); }
         for (let i = 2; i <= (tc.audio || 1); i++) { audioTrackCount = i; createAudioTrackDOM(i); }
 
-        // Restore Media Pool
         mediaFiles = data.mediaFiles || [];
         mediaFiles.forEach((f) => {
           addMediaPoolCard(f);
           if (!f.isImage) generateMediaVisuals(f);
         });
 
-        // Restore EDL clips
         editDecisionList = {
           video: data.editDecisionList?.video || [],
           audio: data.editDecisionList?.audio || [],
@@ -3114,13 +3322,25 @@
         setPlayheadTime(data.currentTimelineTime || 0);
         updateTimelineWidthAndRuler();
         updateOverlayStageBounds();
-        markProjectDirty(false);
+        markProjectDirty(isRecovery);
 
-        if (res.missingFiles && res.missingFiles.length > 0) {
-          showStatus(`Project loaded, but ${res.missingFiles.length} media file(s) were not found on disk.`, 5000);
-        } else {
-          showStatus(`Loaded project: ${res.filePath.split(/[\\/]/).pop()}`, 2500);
+        if (missingFiles && missingFiles.length > 0) {
+          showStatus(`Project loaded, but ${missingFiles.length} media file(s) were not found on disk.`, 5000);
+        } else if (isRecovery) {
+          showStatus("Recovered unsaved session!", 3000);
+        } else if (projectPath) {
+          showStatus(`Loaded project: ${projectPath.split(/[\\/]/).pop()}`, 2500);
         }
+      }
+
+      async function openProject() {
+        const res = await window.electronAPI.openProject();
+        if (res.canceled) return;
+        if (!res.success) {
+          showStatus(res.message || "Could not open project.", 4000);
+          return;
+        }
+        restoreProjectData(res.projectData, res.filePath, res.missingFiles, false);
       }
 
       document.getElementById("newProjectBtn").addEventListener("click", () => {
@@ -3569,7 +3789,7 @@
           });
           syncEncodersForSelectedFormat();
 
-          if (renderCaps.hasHardware) {
+if (renderCaps.hasHardware) {
             renderHwBadge.textContent = "GPU Acceleration Ready";
             renderHwBadge.className = "text-[10px] font-semibold px-2 py-0.5 rounded bg-cyan-900/60 text-cyan-300 border border-cyan-700";
           } else {
@@ -3577,6 +3797,28 @@
             renderHwBadge.className = "text-[10px] font-semibold px-2 py-0.5 rounded bg-gray-700 text-gray-300 border border-gray-600";
           }
           renderConfirmBtn.disabled = false;
+        }
+
+        // Restore last used render settings if enabled
+        if (appSettings.rememberRenderSettings && appSettings.lastRenderSettings) {
+          const last = appSettings.lastRenderSettings;
+          if (last.format && Array.from(renderFormatSelect.options).some((o) => o.value === last.format)) {
+            renderFormatSelect.value = last.format;
+            syncEncodersForSelectedFormat();
+          }
+          if (last.encoder && Array.from(renderEncoderSelect.options).some((o) => o.value === last.encoder)) {
+            renderEncoderSelect.value = last.encoder;
+          }
+          if (last.resolution) renderResolutionSelect.value = last.resolution;
+          if (last.fps) renderFpsSelect.value = String(last.fps);
+          if (last.quality) renderQualitySelect.value = last.quality;
+          if (last.speedPreset) renderSpeedSelect.value = last.speedPreset;
+          if (typeof last.includeAudio === "boolean") {
+            renderIncludeAudio.checked = last.includeAudio;
+            renderIncludeAudio.dispatchEvent(new Event("change"));
+          }
+          if (last.audioBitrate) renderAudioBitrate.value = last.audioBitrate;
+          if (last.sampleRate) renderSampleRate.value = String(last.sampleRate);
         }
       });
 
@@ -3672,6 +3914,12 @@
           }
         };
 
+        if (appSettings.rememberRenderSettings) {
+          const { outputPath, ...presetToSave } = renderPayload.settings;
+          appSettings.lastRenderSettings = presetToSave;
+          window.electronAPI.saveSettings({ lastRenderSettings: presetToSave });
+        }
+
         const result = await window.electronAPI.renderVideo(renderPayload);
 
         clearInterval(renderElapsedInterval);
@@ -3681,12 +3929,220 @@
 
         if (result.success) {
           showStatus(`Render finished: ${result.filePath.split(/[\\/]/).pop()}`, 4500);
+          if (appSettings.openFolderAfterRender) {
+            window.electronAPI.showInFolder(result.filePath);
+          }
         } else if (result.canceled) {
           showStatus("Render cancelled.", 2500);
         } else {
           showStatus(`Render failed: ${result.message}`, 6500);
         }
       });
+
+      // ==========================================
+      // SETTINGS MODAL, AUTOSAVE & CRASH RECOVERY
+      // ==========================================
+      const settingsModal = document.getElementById("settingsModal");
+      const openSettingsBtn = document.getElementById("openSettingsBtn");
+      const closeSettingsBtn = document.getElementById("closeSettingsBtn");
+      const closeSettingsXBtn = document.getElementById("closeSettingsXBtn");
+      const saveSettingsBtn = document.getElementById("saveSettingsBtn");
+      const resetSettingsDefaultsBtn = document.getElementById("resetSettingsDefaultsBtn");
+
+      const setAutosaveInterval = document.getElementById("set-autosave-interval");
+      const setDefaultExportDir = document.getElementById("set-default-export-dir");
+      const setBrowseExportDir = document.getElementById("set-browse-export-dir");
+      const setClearExportDir = document.getElementById("set-clear-export-dir");
+      const setResetLayoutBtn = document.getElementById("set-reset-layout-btn");
+      const setDefTextDur = document.getElementById("set-def-text-dur");
+      const setDefImageDur = document.getElementById("set-def-image-dur");
+      const setDefTransDur = document.getElementById("set-def-trans-dur");
+      const setSnapStrength = document.getElementById("set-snap-strength");
+      const setFrameStepFps = document.getElementById("set-frame-step-fps");
+      const setDefSnap = document.getElementById("set-def-snap");
+      const setEnableThumbs = document.getElementById("set-enable-thumbs");
+      const setEnableWaveforms = document.getElementById("set-enable-waveforms");
+      const setRememberRender = document.getElementById("set-remember-render");
+      const setOpenFolderRender = document.getElementById("set-open-folder-render");
+
+      const recoveryModal = document.getElementById("recoveryModal");
+      const recoveryModalMsg = document.getElementById("recoveryModalMsg");
+      const discardRecoveryBtn = document.getElementById("discardRecoveryBtn");
+      const restoreRecoveryBtn = document.getElementById("restoreRecoveryBtn");
+      let pendingRecoveryPayload = null;
+
+      function restartAutosaveTimer() {
+        clearInterval(autosaveTimer);
+        const mins = Number(appSettings.autosaveIntervalMin) || 0;
+        if (mins <= 0) return;
+
+        autosaveTimer = setInterval(() => {
+          if (isProjectDirty && getAllClips().length > 0) {
+            const snapshot = { ...buildProjectPayload(), originalProjectPath: currentProjectPath };
+            window.electronAPI.writeAutosave(snapshot);
+          }
+        }, mins * 60 * 1000);
+      }
+
+      function applySettingsToRuntime(newSettings, isInitialLoad = false) {
+        const prevThumbs = appSettings.enableThumbnails;
+        const prevWaves = appSettings.enableWaveforms;
+        appSettings = { ...appSettings, ...newSettings };
+
+        SNAP_THRESHOLD_PX = Number(appSettings.snapThresholdPx) || 10;
+        FRAME_STEP = 1 / (Number(appSettings.frameStepFps) || 30);
+
+        if (isInitialLoad) {
+          isSnapEnabled = appSettings.defaultSnapEnabled !== false;
+          snapToggleBtn.classList.toggle("bg-blue-600", isSnapEnabled);
+          snapToggleBtn.classList.toggle("bg-gray-700", !isSnapEnabled);
+        }
+
+        if (!isInitialLoad && (prevThumbs !== appSettings.enableThumbnails || prevWaves !== appSettings.enableWaveforms)) {
+          mediaFiles.forEach((f) => {
+            if (!f.isImage) generateMediaVisuals(f);
+          });
+          document.querySelectorAll(".timeline-clip").forEach((el) => {
+            const clip = findClipInEDL(el.dataset.clipId);
+            if (clip && !clip.isOverlay) renderClipVisuals(el, clip);
+          });
+        }
+
+        restartAutosaveTimer();
+      }
+
+      function populateSettingsForm() {
+        setAutosaveInterval.value = String(appSettings.autosaveIntervalMin ?? 5);
+        setDefaultExportDir.value = appSettings.defaultExportDir || "";
+        setDefTextDur.value = appSettings.defaultTextDuration ?? 4;
+        setDefImageDur.value = appSettings.defaultImageDuration ?? 4;
+        setDefTransDur.value = appSettings.defaultTransitionDuration ?? 0.75;
+        setSnapStrength.value = String(appSettings.snapThresholdPx ?? 10);
+        setFrameStepFps.value = String(appSettings.frameStepFps ?? 30);
+        setDefSnap.checked = appSettings.defaultSnapEnabled !== false;
+        setEnableThumbs.checked = appSettings.enableThumbnails !== false;
+        setEnableWaveforms.checked = appSettings.enableWaveforms !== false;
+        setRememberRender.checked = appSettings.rememberRenderSettings !== false;
+        setOpenFolderRender.checked = Boolean(appSettings.openFolderAfterRender);
+      }
+
+      // Settings Tabs Switching
+      document.querySelectorAll(".settings-tab-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const tab = btn.dataset.stab;
+          document.querySelectorAll(".settings-tab-btn").forEach((b) => {
+            const active = b === btn;
+            b.classList.toggle("text-blue-400", active);
+            b.classList.toggle("border-blue-500", active);
+            b.classList.toggle("text-gray-400", !active);
+            b.classList.toggle("border-transparent", !active);
+          });
+          ["general", "timeline", "export", "shortcuts"].forEach((id) => {
+            document.getElementById(`stab-${id}`).classList.toggle("hidden", id !== tab);
+          });
+        });
+      });
+
+      openSettingsBtn.addEventListener("click", () => {
+        populateSettingsForm();
+        settingsModal.classList.remove("hidden");
+      });
+
+      const closeSettings = () => settingsModal.classList.add("hidden");
+      closeSettingsBtn.addEventListener("click", closeSettings);
+      closeSettingsXBtn.addEventListener("click", closeSettings);
+      settingsModal.addEventListener("click", (e) => { if (e.target === settingsModal) closeSettings(); });
+
+      setBrowseExportDir.addEventListener("click", async () => {
+        const picked = await window.electronAPI.browseFolder("Select Default Export Folder");
+        if (picked) setDefaultExportDir.value = picked;
+      });
+
+      setClearExportDir.addEventListener("click", () => {
+        setDefaultExportDir.value = "";
+      });
+
+      setResetLayoutBtn.addEventListener("click", () => {
+        document.getElementById("slot-1").appendChild(document.getElementById("panel-media"));
+        document.getElementById("slot-2").appendChild(document.getElementById("panel-video"));
+        document.getElementById("slot-3").appendChild(document.getElementById("panel-timeline"));
+        slot1.style.width = "28%";
+        topContainer.style.height = "60%";
+        updateTimelineWidthAndRuler();
+        updateOverlayStageBounds();
+        showStatus("Workspace panel layout restored to default.", 2000);
+      });
+
+      saveSettingsBtn.addEventListener("click", async () => {
+        const patch = {
+          autosaveIntervalMin: Number(setAutosaveInterval.value),
+          defaultExportDir: setDefaultExportDir.value.trim(),
+          defaultTextDuration: Math.max(0.5, Math.min(60, parseFloat(setDefTextDur.value) || 4)),
+          defaultImageDuration: Math.max(0.5, Math.min(60, parseFloat(setDefImageDur.value) || 4)),
+          defaultTransitionDuration: Math.max(0.2, Math.min(2.5, parseFloat(setDefTransDur.value) || 0.75)),
+          snapThresholdPx: Number(setSnapStrength.value) || 10,
+          frameStepFps: Number(setFrameStepFps.value) || 30,
+          defaultSnapEnabled: setDefSnap.checked,
+          enableThumbnails: setEnableThumbs.checked,
+          enableWaveforms: setEnableWaveforms.checked,
+          rememberRenderSettings: setRememberRender.checked,
+          openFolderAfterRender: setOpenFolderRender.checked
+        };
+        const saved = await window.electronAPI.saveSettings(patch);
+        applySettingsToRuntime(saved, false);
+        closeSettings();
+        showStatus("Settings saved.", 1800);
+      });
+
+      resetSettingsDefaultsBtn.addEventListener("click", async () => {
+        const defaults = await window.electronAPI.resetSettings();
+        applySettingsToRuntime(defaults, false);
+        populateSettingsForm();
+        showStatus("All settings reset to defaults.", 2000);
+      });
+
+      // Recovery Modal Handlers
+      discardRecoveryBtn.addEventListener("click", async () => {
+        pendingRecoveryPayload = null;
+        recoveryModal.classList.add("hidden");
+        await window.electronAPI.clearAutosave();
+      });
+
+      restoreRecoveryBtn.addEventListener("click", async () => {
+        if (pendingRecoveryPayload) {
+          const { projectData, missingFiles } = pendingRecoveryPayload;
+          restoreProjectData(projectData, projectData.originalProjectPath || null, missingFiles, true);
+          pendingRecoveryPayload = null;
+        }
+        recoveryModal.classList.add("hidden");
+        await window.electronAPI.clearAutosave();
+      });
+
+      // Handle Save-Before-Close from main process native prompt
+      window.electronAPI.onRequestSaveAndClose(async () => {
+        const saved = await saveProject(false);
+        if (saved) {
+          window.electronAPI.confirmForceClose();
+        }
+      });
+
+      // Boot: Load saved settings & check for crash recovery snapshot
+      (async () => {
+        try {
+          const loaded = await window.electronAPI.getSettings();
+          applySettingsToRuntime(loaded, true);
+
+          const recovery = await window.electronAPI.checkAutosave();
+          if (recovery && recovery.exists && recovery.projectData) {
+            pendingRecoveryPayload = recovery;
+            const timeLabel = recovery.savedAt ? new Date(recovery.savedAt).toLocaleString() : "a previous session";
+            recoveryModalMsg.textContent = `Refloow Video Editor found an autosaved recovery snapshot from ${timeLabel}. Would you like to restore your timeline?`;
+            recoveryModal.classList.remove("hidden");
+          }
+        } catch (err) {
+          console.warn("Startup settings/recovery check error:", err);
+        }
+      })();
 
       updateTimelineWidthAndRuler();
       updateOverlayStageBounds();
@@ -3696,10 +4152,6 @@
     document.getElementById('minimizeBtn').addEventListener('click', () => window.electronAPI.minimize());
     document.getElementById('maximizeBtn').addEventListener('click', () => window.electronAPI.maximize());
     document.getElementById('closeBtn').addEventListener('click', () => window.electronAPI.close());
-
-    const settingsModal = document.getElementById('settingsModal');
-    document.getElementById('openSettingsBtn').addEventListener('click', () => { settingsModal.classList.remove('hidden'); });
-    document.getElementById('closeSettingsBtn').addEventListener('click', () => { settingsModal.classList.add('hidden'); });
 
     const fileBtn = document.getElementById("fileMenuBtn");
     const fileDropdown = document.getElementById("file-dropdown");
