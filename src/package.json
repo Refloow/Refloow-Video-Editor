@@ -7,6 +7,7 @@
     "start": "electron .",
     "test": "echo \"Error: no test specified\" && exit 1",
     "package": "electron-builder --win --publish never",
+    "package:store": "electron-builder --win appx --publish never",
     "package:mac": "electron-builder --mac --publish never",
     "package:linux": "electron-builder --linux --publish never"
   },
@@ -25,6 +26,9 @@
     "copyright": "Copyright © Refloow",
     "icon": "build/icon.ico",
     "asar": true,
+    "asarUnpack": [
+      "resources/**"
+    ],
     "directories": {
       "output": "release"
     },
@@ -40,18 +44,6 @@
       "!node_modules/electron/**/*",
       "!dist/electron/**/*.js"
     ],
-    "extraFiles": [
-      {
-        "from": "resources/",
-        "to": "resources/",
-        "filter": [
-          "**/*"
-        ]
-      }
-    ],
-    "asarUnpack": [
-      "**\\resources\\**"
-    ],
     "win": {
       "icon": "build/icon.ico",
       "target": [
@@ -60,8 +52,22 @@
           "arch": [
             "x64"
           ]
+        },
+        {
+          "target": "appx",
+          "arch": [
+            "x64"
+          ]
         }
       ]
+    },
+    "appx": {
+      "identityName": "Refloow.RefloowVideoEditor",
+      "publisher": "CN=8281F212-0778-4AAA-A785-4B72BFF348A9",
+      "publisherDisplayName": "Refloow",
+      "applicationId": "RefloowVideoEditor",
+      "displayName": "Refloow Video Editor",
+      "backgroundColor": "#1f2937"
     },
     "mac": {
       "icon": "build/icon.ico",
@@ -96,7 +102,7 @@
     "privacy-first",
     "Refloow™"
   ],
-"author": {
+  "author": {
     "name": "Refloow",
     "email": "legal@refloow.com",
     "url": "https://refloow.com"
