@@ -1,4 +1,4 @@
-name: Build & Publish Linux Snap Release
+name: Build Linux Snap Release
 
 on:
   workflow_dispatch:
@@ -6,6 +6,10 @@ on:
 jobs:
   build-linux:
     runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: ./src
 
     steps:
       - name: Check out repository code
@@ -41,6 +45,7 @@ jobs:
         env:
           SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_TOKEN }}
         run: |
+          # Runs inside ./src, so output folder is just release/
           snapcraft upload release/*.snap --release=stable
 
       - name: Upload the finished Linux artifacts
@@ -48,8 +53,8 @@ jobs:
         with:
           name: linux-app-build
           path: |
-            release/*.AppImage
-            release/*.deb
-            release/*.snap
-            release/latest-linux.yml
+            src/release/*.AppImage
+            src/release/*.deb
+            src/release/*.snap
+            src/release/latest-linux.yml
           retention-days: 5
