@@ -70,12 +70,31 @@
       "backgroundColor": "#1f2937"
     },
     "mac": {
-      "icon": "build/icon.ico",
-      "target": "dmg"
+      "icon": "img/iconMAC.png",
+      "target": [
+        "dmg",
+        "zip"
+      ]
     },
     "linux": {
-      "icon": "build/icon.ico",
-      "target": "AppImage"
+      "icon": "img/Refloow-Video-Editor.png",
+      "target": [
+        "AppImage",
+        "deb",
+        "snap"
+      ],
+      "category": "AudioVideo",
+      "maintainer": "Veljko Vuckovic <contact@refloow.com>",
+      "description": "Free, open-source offline multi-track desktop video editor."
+    },
+    "snap": {
+      "summary": "Free, open-source offline multi-track desktop video editor",
+      "description": "Refloow Video Editor is a free, open-source, privacy-first offline desktop video editor with multi-track timelines, waveforms, text and image overlays, drag-and-drop transitions, a persistent user asset library, project saves, and FFmpeg export.",
+      "confinement": "strict",
+      "plugs": [
+        "default",
+        "removable-media"
+      ]
     },
     "npmRebuild": false,
     "nsis": {
