@@ -1,0 +1,55 @@
+name: Build & Publish Linux Snap Release
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-linux:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.22.1'
+
+      - name: Download Linux FFmpeg & FFprobe static binaries
+        run: |
+          mkdir -p resources
+          rm -f resources/ffmpeg* resources/ffprobe* resources/ffplay*
+          curl -fL "https://ffmpeg.martin-riedl.de/redirect/latest/linux/amd64/release/ffmpeg.zip" -o /tmp/ffmpeg.zip
+          curl -fL "https://ffmpeg.martin-riedl.de/redirect/latest/linux/amd64/release/ffprobe.zip" -o /tmp/ffprobe.zip
+          unzip -o /tmp/ffmpeg.zip -d resources/
+          unzip -o /tmp/ffprobe.zip -d resources/
+          chmod +x resources/ffmpeg resources/ffprobe
+          ./resources/ffmpeg -version
+          ./resources/ffprobe -version
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Build the Linux application
+        run: npm run package:linux
+
+      - name: Install Snapcraft
+        run: sudo snap install snapcraft --classic
+
+      - name: Publish Snap to Store
+        env:
+          SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_TOKEN }}
+        run: |
+          snapcraft upload release/*.snap --release=stable
+
+      - name: Upload the finished Linux artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-app-build
+          path: |
+            release/*.AppImage
+            release/*.deb
+            release/*.snap
+            release/latest-linux.yml
+          retention-days: 5
