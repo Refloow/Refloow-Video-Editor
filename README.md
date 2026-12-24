@@ -19,6 +19,16 @@ Refloow Video Editor Official GitHub Repository
 
 The goal of this project is to make local video editing accessible to everyone, whether you are trimming quick clips or putting together full multi-track edits. All media processing and rendering run locally on your machine through FFmpeg. Everything stays completely private, with no accounts, subscriptions, watermarks, or data collection.
 
+<p align="left">
+   <a href="https://apps.microsoft.com/detail/9ntjj63h6jvb">
+    <img src="https://get.microsoft.com/images/en-us%20dark.svg" alt="Get it from Microsoft" height="45" />
+  </a> 
+ 
+ <a href="https://snapcraft.io/refloow-video-editor">
+    <img src="https://snapcraft.io/static/images/badges/en/snap-store-black.svg" alt="Get it from the Snap Store" height="45" />
+  </a>
+</p>
+
 showcase
 <img width="1918" height="985" alt="Screenshot 2026-12-23 184548" src="https://github.com/user-attachments/assets/2e7ef8b4-2ec6-482f-b78f-c28f97ed6510" />
 
